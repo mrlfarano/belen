@@ -5,6 +5,23 @@ All notable changes to BELEN are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.7.1] — 2026-11-29
+
+### Fixed
+
+- **Restarting no longer corrupts the room.** The block-id counter restarted
+  at `b1` every launch while a restored room kept its saved ids, so the first
+  message after an update overwrote the oldest block and duplicated the
+  transcript's order. The counter now advances past everything the room
+  restored. Found by driving 0.7.0 live.
+- **An atmosphere suggestion that fails says so.** The suggestion ran as a
+  fire-and-forget promise; a failure died as an unhandled rejection with the
+  room none the wiser.
+- **The mock provider can rehearse atmospheres.** Replies about trips,
+  debugging and money follow the bui convention — atmosphere block first —
+  so the adaptation loop is testable offline; every other reply is unchanged.
+
+
 ## [0.7.0] — 2026-11-29
 
 ### Added
