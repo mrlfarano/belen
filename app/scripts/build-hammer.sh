@@ -75,7 +75,12 @@ if [ "$want" = all ] || [ "$want" = windows ]; then
   echo "== windows: pnpm build"
   pnpm build 2>&1 | tail -3
   echo "== windows: cargo xwin build"
-  export PATH="/opt/homebrew/opt/llvm/bin:/opt/homebrew/opt/lld/bin:$PATH"
+  # The cross toolchain is the rustup one (~/.cargo/bin, rustc 1.94 with the
+  # x86_64-pc-windows-msvc std). Homebrew's cargo sits earlier on PATH and
+  # ships no Windows std, which fails every crate with E0463 — Homebrew
+  # upgraded rust underneath us between 0.6.1 and 0.7.0. llvm/lld stay
+  # first: cargo-xwin needs their clang-cl and lld-link.
+  export PATH="/Users/la/.cargo/bin:/opt/homebrew/opt/llvm/bin:/opt/homebrew/opt/lld/bin:$PATH"
   export XWIN_ACCEPT_LICENSE=1
   # Not `-C target-feature=+crt-static`, although scripts/build.ps1 sets it on
   # MAYA, where link.exe is used. Tauri already links the Visual C++ runtime
