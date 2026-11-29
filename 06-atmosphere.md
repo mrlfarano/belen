@@ -40,8 +40,9 @@ room applies in real time, built entirely from mechanisms BELEN already has:
 | A4 | Room wiring: real-time apply, provenance stamps, tone line | Medium |
 | A5 | Controls: pin / stop / intensity, the announcement block | Small |
 | A6 | Perf gate, docs, `0.7.0` release | Small |
+| A7 | Modes: the model and reasoning effort follow the atmosphere (D6, §3.8) | Medium |
 
-**Five decisions are yours (§4).** The plan assumes the recommended answer for
+**Six decisions are yours (§4).** The plan assumes the recommended answer for
 each; only D2 (theme orthogonality) is expensive to change after A1.
 
 **What this plan rests on.** I read the frontend surface this touches —
@@ -66,6 +67,7 @@ not observations.
 | Cordis is in the tree already: `KernelService extends Service`, `root.plugin(...)`, and the skills loader registers plugins with `ctx.effect(() => () => { … })` and unloads with `await fiber.dispose()` | `kernel/index.ts:14-28`, `skills/service.ts:81-101` |
 | Config is immutable-copy mutators (`withChatWidth`) round-tripped through `config_get`/`config_set` | `config.ts:23`, `client.ts:42-50` |
 | Perf counts dropped frames (>1.5× median frame) via `frameMonitor`, and `streamProbe` drives 2 000 tokens through the frame-batched sink; budgets live in one `BUDGET` table with pass/fail | `perf/index.ts:39-42,115,180` |
+| The stream request body carries `model`, a **hardcoded** `max_tokens` (Anthropic path: 4096), messages, tools — `temperature` appears nowhere in `provider.rs`, though the settings form collects it per provider. The config field is dead at the wire | `provider.rs:845-865`, `types.ts:71-72` |
 
 ## 3. The design
 
@@ -187,6 +189,43 @@ line (§3.5); the registry carries no sensitive entries to inherit; and the
 user's stop switch is always visible. The wrong background in a grief
 conversation is unrecoverable — the feature must be able to do nothing.
 
+### 3.8 Modes — the brain follows the feel
+
+An atmosphere that only re-dresses the room wastes half its leverage. The
+model that answers should also follow: trip planning wants a fast, cheap,
+loose model; debugging wants the strongest reasoner at low temperature. The
+shape to steal is omp's: named **roles** bound to model + per-message
+thinking effort + fallback chains, so subsystems ask for a role, never a
+model id. BELEN's version:
+
+- `ProviderConfig.modes?: Record<string, ModeSpec>` with
+  `ModeSpec = { model?: string; reasoning?: 'off' | 'low' | 'medium' |
+  'high'; temperature?: number; maxTokens?: number }` — *within the
+  configured provider*: a mode picks another model from the same `/models`
+  list on the same `baseUrl`, never another provider, never a key the user
+  has not saved. No cross-provider billing surprises.
+- `Atmosphere.mode?: string` in the registry (§3.2) — `storybook` → a fast
+  cheap model at low effort, `night-shift` → the strongest reasoner, `ledger`
+  → precise and literal. `base` carries no mode: today's behaviour.
+- The send path resolves `atmosphere → mode → request`: `spec.model`
+  overridden by `mode.model` when present, `temperature` forwarded from the
+  mode (falling back to the provider's saved value), and the reasoning knob
+  mapped per wire: OpenAI `reasoning_effort`, Anthropic
+  `thinking: { type: 'enabled', budget_tokens }` (with `max_tokens` raised
+  above the budget — the current hardcoded 4096 becomes mode-aware), Google
+  `generationConfig.thinkingConfig`. Ollama and LM Studio carry none of
+  these: the mode **degrades silently** to model/temperature/tone — the same
+  "never promise what the broker would refuse" rule as `toolPrompt`
+  (`prompt.ts:9`).
+- In-flight streams finish on the mode they started with; the next send
+  picks up the new one. One fibre, one stream, no mid-flight surgery.
+- The broker finally forwards `temperature`/`max_tokens` from config —
+  fixing the dead settings fields (§2) is on this path, not scope creep.
+
+The announcement block (§3.6) says what changed: *"Atmosphere: night shift —
+topic: programming · model now `o3` · Pin this feel"* — a mode switch is
+visible, never silent.
+
 ## 4. Decisions
 
 | # | Decision | Options | Recommended |
@@ -196,6 +235,7 @@ conversation is unrecoverable — the feature must be able to do nothing.
 | D3 | When a swap may apply | Mid-stream, when the block completes · only between replies | **Mid-stream.** The partial parser already surfaces it (`partial.ts:104-126`); a background crossfade mid-stream is paint-only |
 | D4 | Default state | Auto on from first run, one click to stop · opt-in | **Auto on.** Same philosophy as 0.5.0's "her tools are on from the first run"; a feature nobody sees is a feature that costs maintenance for nothing |
 | D5 | v1 set | `storybook`, `night-shift`, `ledger` · plus `kitchen` and a CJK-aware `vertical` now | **Three + base.** Three proves the loop with named, reviewable looks; more sets are data, added without code |
+| D6 | Modes (§3.8) ship with atmospheres in `0.7.0` · or defer to `0.8.0` | **Ship together.** The broker work (forward temperature, mode-aware `max_tokens`) is required plumbing either way — the dead settings fields (§2) get fixed by the same slice. Modes stay same-provider only, and `base` = today's behaviour, so nothing changes for users who never leave auto |
 
 ## 5. Milestones and verification
 
@@ -210,6 +250,7 @@ milestone). A/N ids are the plan's.
 | A4 | Room wiring: `BuiStreamView` first-block callback and `done`-path `candidate`; provenance stamps on append; `fork()` copies `meta`; `atmosphereLine()` in the system array; `SYSTEM` instruction + allowed types | `Room.tsx`, `BuiStreamView.tsx`, `store.ts`, `prompt.ts` | Vitest: streaming a fence whose first block is `atmosphere` flips the attribute before `done`; stamps land on user and assistant blocks; fork preserves the stamp; prompt contains the tone line only while mounted |
 | A5 | Controls: `withAtmosphere` mutator, CHAT section, announcement system block with pin chip, `stop()` | `providers/types.ts`, `config.ts`, `Settings.tsx`, `Room.tsx` | Vitest on the mutator (same shape as the width tests); manual pass: pin → flapping candidates no longer swap; stop → attribute gone; re-enable → next candidate applies |
 | A6 | `atmosphereProbe` in the perf harness: 4 swaps during a 2 000-token stream, `swapDroppedFrames` budget row (0); README + CHANGELOG; bump `0.7.0` in the four manifests; release both platforms via `/build` | `perf/index.ts`, docs, version manifests | `pnpm --dir app perf` green with swaps interleaved — gates untouched, none moved; a red gate is a finding, not a recalibration |
+| A7 | Modes (§3.8, D6): `ModeSpec` in config, per-wire reasoning mapping in the broker, mode-aware model/temperature/`max_tokens`, silent degradation table per provider kind, announcement text | `providers/types.ts`, `provider.rs`, `Room.tsx` send path, `atmosphere/registry.ts` | Rust unit tests: request body per family carries `reasoning_effort` / `thinking.budget_tokens` + raised `max_tokens` / `thinkingConfig` exactly when the mode asks and the wire supports it, and degrades to temperature-only on Ollama; vitest on mode resolution (same-provider guard, unknown mode → base); manual: mode switch announced, in-flight stream unaffected |
 
 **Done when:** a conversation that drifts from trip planning into debugging
 re-dresses the room by the second reply, a pinned itinerary keeps its accent,
@@ -226,6 +267,7 @@ row green beside the untouched old ones.
 | R4 | **Kitsch** — "trip to Disney World" reads as clip-art, not BELEN | Atmospheres are BELEN's own typesetting tinted per topic (A1 values are ink/paper/accent and one restrained gradient) — never imported artwork, never emoji walls |
 | R5 | **Creep factor** — the room changes and the user doesn't know why | Every swap announces the system block with the topic name; Settings → CHAT has Off; the announcement is the first thing A5 ships, not an afterthought |
 | R6 | **A11y** — motion and contrast | Crossfade is opacity-only and killed under `prefers-reduced-motion`; A1's contrast check runs per set × theme; `forced-colors` mode falls back to base |
+| R7 | **Cost drift** — an atmosphere silently re-routing to a bigger model spends more per token exactly when the user is relaxed and chatting | Modes switch only within the configured provider's saved model list, never to another provider or key; the announcement names the model every time; Settings shows the mode table next to the provider so the mapping is inspectable, and `base` (no mode) remains what every non-atmosphere conversation uses |
 
 ## 7. Release
 
@@ -252,12 +294,14 @@ Values are direction, not final — A1's job is to land them as reviewable CSS.
 
 ### Appendix B — what this plan rests on
 
-Read at `8cee44b` (2026-11-29): `Room.tsx`, `store.ts`, `types.ts`,
+Read at `8cee44b`–`04e0f26` (2026-11-29): `Room.tsx`, `store.ts`, `types.ts`,
 `prompt.ts`, `bui/schema.ts`, `bui/extract.ts`, `bui/partial.ts`,
 `bui/Renderer.tsx` (mount path), `BuiStreamView.tsx`, `kernel/index.ts`,
 `kernel.test.ts`, `skills/service.ts`, `providers/types.ts`,
 `providers/config.ts`, `providers/client.ts`, `perf/index.ts`,
 `providers/probe.ts`, `styles/tokens.css`, `styles/room.css`,
-`00-discovery-brief.md` §4, `01-spec.md` §6. Nothing has been implemented;
+`00-discovery-brief.md` §4, `01-spec.md` §6, and — for §3.8 — the broker's
+wire layer `provider.rs` (stream request bodies, where `temperature` is
+never sent and `max_tokens` is hardcoded). Nothing has been implemented;
 no browser has rendered an atmosphere. Items marked *verify* are
 expectations from reading, not observations.
