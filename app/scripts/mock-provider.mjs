@@ -110,7 +110,28 @@ const server = createServer((req, res) => {
           'cache-control': 'no-cache',
           connection: 'keep-alive',
         })
-        const words = ['The ', 'mock ', 'provider ', 'streams ', 'tokens ', 'cleanly.']
+        // Atmosphere rehearsal: replies follow the bui convention — a leading
+        // atmosphere block, then prose — when the user's message names a
+        // topic. Everything else keeps the plain default reply, so probe
+        // expectations stay green.
+        const messages = Array.isArray(parsed.messages) ? parsed.messages : []
+        const lastUser = [...messages].reverse().find((m) => m.role === 'user')
+        const topic = String(lastUser?.content ?? '').toLowerCase()
+        let reply = 'The mock provider streams tokens cleanly.'
+        if (/disney|trip|vacation|itinerary|park/.test(topic)) {
+          reply =
+            '```bui\n{"v":1,"blocks":[{"type":"atmosphere","name":"storybook"}]}\n```\n' +
+            'A storybook plan: two park days, one pool day, riders at rope drop.'
+        } else if (/debug|stack|error|program|code/.test(topic)) {
+          reply =
+            '```bui\n{"v":1,"blocks":[{"type":"atmosphere","name":"night-shift"}]}\n```\n' +
+            'The stack overflows in the recursive walk: add a depth cap.'
+        } else if (/budget|money|invoice|price/.test(topic)) {
+          reply =
+            '```bui\n{"v":1,"blocks":[{"type":"atmosphere","name":"ledger"}]}\n```\n' +
+            'The ledger balances: four line items, total 412.50.'
+        }
+        const words = reply.match(/\S+\s*/g) ?? [reply]
         let i = 0
         const timer = setInterval(() => {
           if (i < words.length) {

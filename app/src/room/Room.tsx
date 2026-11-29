@@ -53,7 +53,7 @@ import type {
 import type { BuiPayload } from '../bui/schema'
 import { extractBui } from '../bui/extract'
 import { liveSuggestion } from '../atmosphere/detect'
-import { resolve } from '../atmosphere/registry'
+import { resolve, ATMOSPHERES } from '../atmosphere/registry'
 import { atmosphere } from '../atmosphere/runtime'
 import { CATALOG } from '../skills/catalog'
 import { skills } from '../skills/runtime'
@@ -212,7 +212,9 @@ export default function Room() {
     const name = liveSuggestion(text)
     if (!name) return
     liveSuggested = true
-    void suggestAtmosphere(name)
+    suggestAtmosphere(name).catch((e) =>
+      append('system', `Atmosphere check failed: ${String(e)}`),
+    )
   }
 
   const suggestAtmosphere = async (name: string) => {

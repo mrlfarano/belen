@@ -99,6 +99,13 @@ export function createRoomStore(initial?: Partial<Pick<RoomState, 'id' | 'title'
         r.order = state.order.filter((id) => !!state.byId[id])
         r.byId = state.byId
         r.activeId = null
+        // `nextId` restarts at b1 every launch, while a restored room keeps
+        // its saved ids — advance the counter past them or the first new
+        // message overwrites the oldest block.
+        for (const id of r.order) {
+          const n = Number(id.slice(1))
+          if (Number.isFinite(n) && n > seq) seq = n
+        }
       }),
     )
 

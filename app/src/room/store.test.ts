@@ -63,6 +63,22 @@ describe('room store', () => {
     expect(store.room.byId[forked].meta?.atmosphere).toBe('storybook')
   })
 
+  it('advances the id counter past a hydrated room', () => {
+    const store = createRoomStore()
+    store.hydrate({
+      id: 'room-1',
+      title: 'Restored',
+      order: ['b7'],
+      byId: { b7: { id: 'b7', kind: 'user', text: 'kept', createdAt: 0 } },
+    })
+
+    const id = store.append('user', 'new after restart')
+
+    expect(store.room.byId['b7'].text).toBe('kept')
+    expect(store.room.byId[id]).toBeDefined()
+    expect(id).not.toBe('b7')
+  })
+
   it('forks a component payload without losing it', () => {
     const store = createRoomStore()
     const payload: BuiPayload = { v: 1, blocks: [{ type: 'text', text: 'x' }] }
