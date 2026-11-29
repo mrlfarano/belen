@@ -24,6 +24,15 @@ pub struct ProviderSpec {
     pub header_name: Option<String>,
     #[serde(default)]
     pub env_var: Option<String>,
+    /// Generation knobs a mounted atmosphere's mode resolved for this send
+    /// (plan 06-atmosphere.md §3.8). Absent keeps today's behaviour.
+    #[serde(default)]
+    pub temperature: Option<f64>,
+    #[serde(default)]
+    pub max_tokens: Option<u32>,
+    /// off | low | medium | high. Forwarded only where the wire can carry it.
+    #[serde(default)]
+    pub reasoning: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -750,6 +759,120 @@ fn flush_openai_tools(calls: &BTreeMap<u64, ToolAcc>, on_event: &Channel<StreamE
     }
 }
 
+// ---------------------------------------------------------------------------
+// Mode knobs: what the wire carries for this send's atmosphere (§3.8).
+// ---------------------------------------------------------------------------
+
+/// OpenAI's reasoning_effort string, when the kind carries it. The local
+/// servers (ollama, lmstudio) never see it — silent degradation, the same
+/// never-promise rule as the tool table.
+fn reasoning_effort(spec: &ProviderSpec) -> Option<&str> {
+    let level = spec.reasoning.as_deref()?;
+    match (spec.kind.as_str(), level) {
+        ("openai", "low" | "medium" | "high") => Some(level),
+        _ => None,
+    }
+}
+
+/// Thinking budget tokens for the dialects that express reasoning as a
+/// budget (anthropic, google). `off`, `low` and the local servers: none.
+fn thinking_budget(spec: &ProviderSpec) -> Option<u32> {
+    let level = spec.reasoning.as_deref()?;
+    match (spec.kind.as_str(), level) {
+        ("anthropic", "medium") | ("google", "medium") => Some(2048),
+        ("anthropic", "high") | ("google", "high") => Some(8192),
+        _ => None,
+    }
+}
+
+/// Anthropic requires max_tokens above the thinking budget; keep the caller's
+/// value when it already clears the bar.
+fn anthropic_max_tokens(spec: &ProviderSpec, budget: Option<u32>) -> u32 {
+    spec.max_tokens
+        .unwrap_or(4096)
+        .max(budget.map_or(0, |b| b + 1024))
+}
+
+fn openai_body(
+    spec: &ProviderSpec,
+    model: &str,
+    history: Vec<serde_json::Value>,
+    tools: &[ToolSchema],
+) -> serde_json::Value {
+    let mut body = serde_json::json!({ "model": model, "messages": history, "stream": true });
+    if !tools.is_empty() {
+        body["tools"] = openai_tool_schemas(tools);
+    }
+    if let Some(t) = spec.temperature {
+        body["temperature"] = serde_json::json!(t);
+    }
+    if let Some(m) = spec.max_tokens {
+        body["max_tokens"] = serde_json::json!(m);
+    }
+    if let Some(effort) = reasoning_effort(spec) {
+        body["reasoning_effort"] = serde_json::json!(effort);
+    }
+    body
+}
+
+fn anthropic_body(
+    spec: &ProviderSpec,
+    model: &str,
+    system: Option<&str>,
+    messages: Vec<serde_json::Value>,
+    tools: &[ToolSchema],
+) -> serde_json::Value {
+    let budget = thinking_budget(spec);
+    let mut body = serde_json::json!({
+        "model": model,
+        "max_tokens": anthropic_max_tokens(spec, budget),
+        "messages": messages,
+        "stream": true,
+    });
+    if let Some(s) = system {
+        body["system"] = serde_json::Value::String(s.to_string());
+    }
+    if !tools.is_empty() {
+        body["tools"] = anthropic_tool_schemas(tools);
+    }
+    if let Some(t) = spec.temperature {
+        body["temperature"] = serde_json::json!(t);
+    }
+    if let Some(b) = budget {
+        body["thinking"] = serde_json::json!({ "type": "enabled", "budget_tokens": b });
+    }
+    body
+}
+
+fn google_body(
+    spec: &ProviderSpec,
+    system: Option<&str>,
+    contents: Vec<serde_json::Value>,
+    tools: &[ToolSchema],
+) -> serde_json::Value {
+    let mut body = serde_json::json!({ "contents": contents });
+    if let Some(s) = system {
+        body["systemInstruction"] = serde_json::json!({ "parts": [{ "text": s }] });
+    }
+    if !tools.is_empty() {
+        body["tools"] = google_tool_schemas(tools);
+    }
+    let mut generation = serde_json::json!({});
+    if let Some(t) = spec.temperature {
+        generation["temperature"] = serde_json::json!(t);
+    }
+    if let Some(m) = spec.max_tokens {
+        generation["maxOutputTokens"] = serde_json::json!(m);
+    }
+    if let Some(b) = thinking_budget(spec) {
+        generation["thinkingConfig"] = serde_json::json!({ "thinkingBudget": b });
+    }
+    if generation.as_object().is_some_and(|o| !o.is_empty()) {
+        body["generationConfig"] = generation;
+    }
+    body
+}
+
 async fn stream_openai(
     spec: ProviderSpec,
     model: String,
@@ -761,10 +884,7 @@ async fn stream_openai(
 ) -> Result<(), String> {
     let url = format!("{}/chat/completions", base(&spec));
     let history = openai_history(&system, &messages);
-    let mut body = serde_json::json!({ "model": model, "messages": history, "stream": true });
-    if !tools.is_empty() {
-        body["tools"] = openai_tool_schemas(&tools);
-    }
+    let body = openai_body(&spec, &model, history, &tools);
 
     let http = client()?;
     let response = send_with_cancel(apply_auth(http.post(&url).json(&body), &spec), &cancel).await?;
@@ -847,18 +967,13 @@ async fn stream_anthropic(
     on_event: Channel<StreamEvent>,
 ) -> Result<(), String> {
     let url = format!("{}/v1/messages", base(&spec));
-    let mut body = serde_json::json!({
-        "model": model,
-        "max_tokens": 4096,
-        "messages": anthropic_messages(&messages),
-        "stream": true,
-    });
-    if let Some(s) = system {
-        body["system"] = serde_json::Value::String(s);
-    }
-    if !tools.is_empty() {
-        body["tools"] = anthropic_tool_schemas(&tools);
-    }
+    let body = anthropic_body(
+        &spec,
+        &model,
+        system.as_deref(),
+        anthropic_messages(&messages),
+        &tools,
+    );
 
     let http = client()?;
     let response = send_with_cancel(apply_auth(http.post(&url).json(&body), &spec), &cancel).await?;
@@ -968,13 +1083,7 @@ async fn stream_google(
     on_event: Channel<StreamEvent>,
 ) -> Result<(), String> {
     let url = format!("{}/models/{model}:streamGenerateContent?alt=sse", base(&spec));
-    let mut body = serde_json::json!({ "contents": google_contents(&messages) });
-    if let Some(s) = system {
-        body["systemInstruction"] = serde_json::json!({ "parts": [{ "text": s }] });
-    }
-    if !tools.is_empty() {
-        body["tools"] = google_tool_schemas(&tools);
-    }
+    let body = google_body(&spec, system.as_deref(), google_contents(&messages), &tools);
 
     let http = client()?;
     let response = send_with_cancel(apply_auth(http.post(&url).json(&body), &spec), &cancel).await?;
@@ -1061,6 +1170,79 @@ async fn stream_google(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A spec with the mode knobs filled the way the room sends them: the
+    /// knobs are present only when a mode asked for reasoning.
+    fn mode_spec(kind: &str, reasoning: Option<&str>) -> ProviderSpec {
+        let knobs = reasoning.is_some();
+        ProviderSpec {
+            kind: kind.into(),
+            base_url: "https://api.example.com".into(),
+            api_key: None,
+            headers: HashMap::new(),
+            auth: None,
+            header_name: None,
+            env_var: None,
+            temperature: knobs.then_some(0.2),
+            max_tokens: knobs.then_some(4096),
+            reasoning: reasoning.map(Into::into),
+        }
+    }
+
+    #[test]
+    fn openai_body_carries_the_mode_knobs() {
+        let body = openai_body(&mode_spec("openai", Some("high")), "o3", vec![], &[]);
+        assert_eq!(body["reasoning_effort"], "high");
+        assert_eq!(body["temperature"], 0.2);
+        assert_eq!(body["max_tokens"], 4096);
+    }
+
+    #[test]
+    fn openai_body_stays_quiet_without_a_mode() {
+        let body = openai_body(&mode_spec("openai", None), "gpt-4o", vec![], &[]);
+        assert!(body.get("reasoning_effort").is_none());
+        assert!(body.get("temperature").is_none());
+        assert!(body.get("max_tokens").is_none());
+    }
+
+    #[test]
+    fn anthropic_body_raises_max_tokens_above_the_thinking_budget() {
+        let body = anthropic_body(&mode_spec("anthropic", Some("high")), "claude", None, vec![], &[]);
+        assert_eq!(body["thinking"]["type"], "enabled");
+        assert_eq!(body["thinking"]["budget_tokens"], 8192);
+        // 4096 requested, but the budget needs headroom: 8192 + 1024.
+        assert_eq!(body["max_tokens"], 9216);
+    }
+
+    #[test]
+    fn anthropic_body_keeps_a_max_tokens_that_already_clears_the_budget() {
+        let mut s = mode_spec("anthropic", Some("medium"));
+        s.max_tokens = Some(16384);
+        let body = anthropic_body(&s, "claude", None, vec![], &[]);
+        assert_eq!(body["max_tokens"], 16384);
+        assert_eq!(body["thinking"]["budget_tokens"], 2048);
+    }
+
+    #[test]
+    fn google_body_carries_thinking_config_only_when_asked() {
+        let with = google_body(&mode_spec("google", Some("high")), None, vec![], &[]);
+        assert_eq!(with["generationConfig"]["thinkingConfig"]["thinkingBudget"], 8192);
+        assert_eq!(with["generationConfig"]["temperature"], 0.2);
+
+        let without = google_body(&mode_spec("google", None), None, vec![], &[]);
+        assert!(without.get("generationConfig").is_none());
+    }
+
+    #[test]
+    fn local_servers_and_mismatched_dialects_never_carry_reasoning() {
+        for kind in ["ollama", "lmstudio"] {
+            assert_eq!(reasoning_effort(&mode_spec(kind, Some("high"))), None);
+            assert_eq!(thinking_budget(&mode_spec(kind, Some("high"))), None);
+        }
+        // The dialects never leak reasoning into the wrong wire shape either.
+        assert_eq!(reasoning_effort(&mode_spec("anthropic", Some("high"))), None);
+        assert_eq!(thinking_budget(&mode_spec("openai", Some("high"))), None);
+    }
 
     #[test]
     fn openai_tool_call_fragments_assemble_by_index() {

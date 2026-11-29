@@ -9,6 +9,8 @@ export type CommandId =
   | 'import-json'
   | 'new-room'
   | 'theme'
+  | 'pin-atmosphere'
+  | 'stop-atmosphere'
 
 const COMMANDS: Array<{ id: CommandId; label: string; hint?: string }> = [
   { id: 'settings', label: 'Open settings', hint: 'provider' },
@@ -19,6 +21,8 @@ const COMMANDS: Array<{ id: CommandId; label: string; hint?: string }> = [
   { id: 'import-json', label: 'Import room from JSON', hint: 'file' },
   { id: 'new-room', label: 'New room', hint: 'clear' },
   { id: 'theme', label: 'Toggle light / dark', hint: 'appearance' },
+  { id: 'pin-atmosphere', label: 'Pin this feel', hint: 'atmosphere' },
+  { id: 'stop-atmosphere', label: 'Stop adapting', hint: 'atmosphere' },
 ]
 
 type Props = {

@@ -1,4 +1,11 @@
-import type { AppConfig, AskBefore, ChatWidth, ToolsConfig } from './types'
+import type {
+  AppConfig,
+  AskBefore,
+  AtmosphereConfig,
+  AtmosphereMode,
+  ChatWidth,
+  ToolsConfig,
+} from './types'
 
 /**
  * Returns `base` with `patch` applied, preserving every unrelated section
@@ -68,6 +75,17 @@ export function withTools(
   patch: Partial<ToolsConfig>,
 ): AppConfig {
   return mergeConfig(config ?? null, { tools: { ...(config?.tools ?? {}), ...patch } })
+}
+
+/** The atmosphere mode as stored: absent = 'auto' (the model may suggest). */
+export const atmosphereOf = (config: AppConfig | null | undefined): AtmosphereMode =>
+  config?.atmosphere?.mode ?? 'auto'
+
+export function withAtmosphere(
+  config: AppConfig | null,
+  patch: Partial<AtmosphereConfig>,
+): AppConfig {
+  return mergeConfig(config, { atmosphere: { ...(config?.atmosphere ?? {}), ...patch } })
 }
 
 const isOneOf = <T extends string>(allowed: T[], value: T | undefined, fallback: T): T =>

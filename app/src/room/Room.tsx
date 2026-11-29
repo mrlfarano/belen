@@ -18,7 +18,13 @@ import { lastAppliedUpdate } from '../update/update'
 import BlockView from './BlockView'
 import Composer from './Composer'
 import Settings from '../settings/Settings'
-import { cancelStream, loadConfig, loadDefaultWorkspace, streamChat } from '../providers/client'
+import {
+  cancelStream,
+  loadConfig,
+  loadDefaultWorkspace,
+  saveConfig,
+  streamChat,
+} from '../providers/client'
 import { resolveSpec } from '../providers/auth'
 import {
   afterRound,
@@ -29,12 +35,26 @@ import {
   type BrokerResult,
 } from '../providers/toolLoop'
 import { toolsFor } from '../providers/tools'
-import { toolsOf, widthOf } from '../providers/config'
-import { toolPrompt, workspaceLine } from './prompt'
+import { atmosphereOf, toolsOf, widthOf, withAtmosphere } from '../providers/config'
+import { applyMode, modeFor } from '../providers/modes'
+import {
+  atmosphereDirective,
+  atmosphereLine,
+  toolPrompt,
+  workspaceLine,
+} from './prompt'
 import { approvalPreview } from './approval'
-import type { AppConfig, ChatMessage, ProviderSpec } from '../providers/types'
+import type {
+  AppConfig,
+  AtmosphereConfig,
+  ChatMessage,
+  ProviderSpec,
+} from '../providers/types'
 import type { BuiPayload } from '../bui/schema'
 import { extractBui } from '../bui/extract'
+import { liveSuggestion } from '../atmosphere/detect'
+import { resolve } from '../atmosphere/registry'
+import { atmosphere } from '../atmosphere/runtime'
 import { CATALOG } from '../skills/catalog'
 import { skills } from '../skills/runtime'
 import { startSubAgent, type AgentRun } from '../skills/agent'
@@ -183,8 +203,41 @@ export default function Room() {
     }
   }
 
+  // One live atmosphere suggestion per reply: the fence's leading block,
+  // detected while tokens stream so the room re-dresses before the reply ends.
+  let liveSuggested = false
+
+  const suggestFromStream = (text: string) => {
+    if (liveSuggested) return
+    const name = liveSuggestion(text)
+    if (!name) return
+    liveSuggested = true
+    void suggestAtmosphere(name)
+  }
+
+  const suggestAtmosphere = async (name: string) => {
+    const before = atmosphere.currentName()
+    await atmosphere.candidate(name)
+    const after = atmosphere.currentName()
+    if (after === before) return
+    const label = after ? (resolve(after)?.label ?? after) : 'Base'
+    append(
+      'system',
+      `Atmosphere: ${label} — suggested by the reply. Pin it: ⌘K → "Pin this feel". Stop adapting: ⌘K → "Stop adapting".`,
+    )
+    scheduleSave()
+  }
+
+  /** Provenance: a block keeps the atmosphere it was born in. */
+  const stamp = () => {
+    const name = atmosphere.currentName()
+    return name ? { meta: { atmosphere: name } } : {}
+  }
+
   const batcher = createTokenBatcher((delta) => {
-    if (room.activeId) appendText(room.activeId, delta)
+    if (!room.activeId) return
+    appendText(room.activeId, delta)
+    suggestFromStream(room.byId[room.activeId]?.text ?? '')
   })
 
   const stopStream = () => {
@@ -256,6 +309,11 @@ export default function Room() {
       stopStream()
       return
     }
+    // The mounted atmosphere's mode rides this send: knobs on the spec, the
+    // model where the provider's own goes. In-flight streams keep their mode.
+    const mode = modeFor(atmosphere.currentName(), provider)
+    spec = applyMode(spec, mode)
+    const model = mode?.model ?? provider.model
     const seq = ++runSeq
     const alive = () => seq === runSeq
     const streamId = `stream-${seq}-${Date.now()}`
@@ -270,12 +328,16 @@ export default function Room() {
       clockLine(),
       // With no folder chosen, the broker works in the home folder.
       withTools ? workspaceLine(workspace || defaultWorkspace()) : '',
+      // Adaptation: how to suggest, and the tone while one is mounted.
+      atmosphereDirective(atmosphereOf(config()) === 'auto'),
+      atmosphereLine(atmosphere.currentName()),
       [systemPrompt(), toolPrompt(config(), tools)].filter(Boolean).join(' '),
     ]
       .filter(Boolean)
       .join('\n\n')
 
-    const id = append('assistant', '')
+    const id = append('assistant', '', stamp())
+    liveSuggested = false
     setActive(id)
     streaming = true
 
@@ -345,7 +407,7 @@ export default function Room() {
       const extracted = extractBui(streamedText)
       if (extracted) {
         setText(blockId, extracted.prose)
-        append('artifact', '', { component: extracted.payload })
+        append('artifact', '', { component: extracted.payload, ...stamp() })
       }
       if (!alive()) return
       if (!session) {
@@ -364,7 +426,7 @@ export default function Room() {
         return
       }
       sent = nextRoundMessages(sent, extracted ? extracted.prose : streamedText, round)
-      const nextId = append('assistant', '')
+      const nextId = append('assistant', '', stamp())
       setActive(nextId)
       await runRound(sent, nextId)
     }
@@ -374,7 +436,7 @@ export default function Room() {
       const thisRound = rounds
       await streamChat(
         spec,
-        provider.model,
+        model,
         messages,
         system,
         (event) => {
@@ -421,7 +483,7 @@ export default function Room() {
   }
 
   const streamDemo = () => {
-    const id = append('assistant', '')
+    const id = append('assistant', '', stamp())
     setActive(id)
     const words = DEMO.split(/(?<= )/)
     let i = 0
@@ -499,17 +561,17 @@ export default function Room() {
         .installed()
         .find((m) => m.id === command[1].toLowerCase() && m.kind === 'sub-agent')
       if (manifest) {
-        append('user', text)
+        append('user', text, stamp())
         void runAgent(manifest, command[2])
         return
       }
     }
 
-    append('user', text)
+    append('user', text, stamp())
     scheduleSave()
 
     if (/chart|graph|trend|price|plot|visual/i.test(text)) {
-      const artifactId = append('artifact', '')
+      const artifactId = append('artifact', '', stamp())
       const json = JSON.stringify(CHART)
       let i = 0
       artifactTimer = window.setInterval(() => {
@@ -522,7 +584,7 @@ export default function Room() {
         i += 24
       }, 22)
     } else if (/compare/i.test(text)) {
-      const artifactId = append('artifact', '')
+      const artifactId = append('artifact', '', stamp())
       const json = JSON.stringify(TABLE)
       let i = 0
       artifactTimer = window.setInterval(() => {
@@ -632,10 +694,32 @@ export default function Room() {
       case 'theme':
         toggleTheme()
         break
+      case 'pin-atmosphere': {
+        const current = atmosphere.currentName()
+        if (current) void setAtmosphereConfig({ mode: 'pinned', pinned: current })
+        break
+      }
+      case 'stop-atmosphere':
+        void setAtmosphereConfig({ mode: 'off' })
+        break
       default:
         break
     }
   }
+
+  /** Persist an atmosphere choice; the sync effect drives the service. */
+  const setAtmosphereConfig = async (patch: Partial<AtmosphereConfig>) => {
+    const next = withAtmosphere(config(), patch)
+    setConfig(next)
+    await saveConfig(next)
+  }
+
+  // Config → service: a choice in Settings or the palette reaches the mount
+  // here, and a saved mode is restored on load.
+  createEffect(() => {
+    const atmo = config()?.atmosphere
+    void atmosphere.setMode(atmo?.mode ?? 'auto', atmo?.pinned)
+  })
 
   // Follow streamed text and late layout changes while the user is at the
   // bottom. The effect tracks content growth (new blocks, token appends into

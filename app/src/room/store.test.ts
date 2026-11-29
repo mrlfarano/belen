@@ -51,6 +51,18 @@ describe('room store', () => {
     expect(store.room.byId[forked!].text).toBe('original')
   })
 
+  it('forks the birth-atmosphere stamp with the block', () => {
+    const store = createRoomStore()
+    const id = store.append('assistant', 'original', {
+      meta: { atmosphere: 'storybook' },
+    })
+
+    const forked = store.fork(id)!
+
+    expect(store.room.byId[forked].forkOf).toBe(id)
+    expect(store.room.byId[forked].meta?.atmosphere).toBe('storybook')
+  })
+
   it('forks a component payload without losing it', () => {
     const store = createRoomStore()
     const payload: BuiPayload = { v: 1, blocks: [{ type: 'text', text: 'x' }] }

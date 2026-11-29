@@ -1,0 +1,126 @@
+/*
+ * Atmospheres — the room's feel follows the conversation's topic.
+ *
+ * Each atmosphere is a paint-only token set: surface, ink, accent, rules.
+ * No layout token (--measure, --step-*, type stacks) may appear here — the
+ * swap must never reflow prior blocks. `styles/atmosphere.test.ts` enforces
+ * both that restriction and WCAG contrast per set × theme.
+ *
+ * Specificity: dark blocks are `:root[data-atmosphere='…']` (0,2,0), light
+ * blocks add `[data-theme='light']` (0,3,0). This file imports after
+ * `tokens.css`, so the dark blocks win over the base dark and the light
+ * blocks win over everything.
+ */
+
+body,
+.room {
+  transition: background-color var(--dur-slow) var(--ease);
+}
+
+/* ---------- storybook — trip and event planning ---------- */
+
+:root[data-atmosphere='storybook'] {
+  --paper: #1a1712;
+  --paper-raised: #221e17;
+  --paper-sunken: #141210;
+  --ink: #f0e8d8;
+  --ink-dim: #b3a68e;
+  --ink-faint: #857a64;
+  --accent: #6f9e7c;
+  --accent-soft: rgba(111, 158, 124, 0.14);
+  --accent-line: rgba(111, 158, 124, 0.45);
+  --rule: rgba(240, 232, 216, 0.12);
+  --rule-strong: rgba(240, 232, 216, 0.24);
+}
+
+:root[data-atmosphere='storybook'][data-theme='light'] {
+  --paper: #f7f0e3;
+  --paper-raised: #efe6d3;
+  --paper-sunken: #e8dfcd;
+  --ink: #3a2f23;
+  --ink-dim: #6b5c48;
+  --ink-faint: #98876e;
+  --accent: #4a7c59;
+  --accent-soft: rgba(74, 124, 89, 0.12);
+  --accent-line: rgba(74, 124, 89, 0.45);
+  --rule: rgba(58, 47, 35, 0.12);
+  --rule-strong: rgba(58, 47, 35, 0.24);
+}
+
+[data-atmosphere='storybook'] .room {
+  background:
+    radial-gradient(120% 80% at 50% -20%, rgba(74, 124, 89, 0.08), transparent 60%),
+    var(--paper);
+}
+
+/* ---------- night shift — programming and tools ---------- */
+
+:root[data-atmosphere='night-shift'] {
+  --paper: #07090d;
+  --paper-raised: #0d1117;
+  --paper-sunken: #04060a;
+  --ink: #e8ecf2;
+  --ink-dim: #9aa7b5;
+  --ink-faint: #64748b;
+  --accent: #5fb3a1;
+  --accent-soft: rgba(95, 179, 161, 0.14);
+  --accent-line: rgba(95, 179, 161, 0.45);
+  --rule: rgba(232, 236, 242, 0.1);
+  --rule-strong: rgba(232, 236, 242, 0.22);
+}
+
+:root[data-atmosphere='night-shift'][data-theme='light'] {
+  --paper: #e8ecef;
+  --paper-raised: #dde3e8;
+  --paper-sunken: #d3dae0;
+  --ink: #1a2129;
+  --ink-dim: #48555f;
+  --ink-faint: #71808c;
+  --accent: #2e7d6b;
+  --accent-soft: rgba(46, 125, 107, 0.1);
+  --accent-line: rgba(46, 125, 107, 0.45);
+  --rule: rgba(26, 33, 41, 0.12);
+  --rule-strong: rgba(26, 33, 41, 0.24);
+}
+
+[data-atmosphere='night-shift'] .room {
+  background:
+    radial-gradient(120% 80% at 50% -20%, rgba(95, 179, 161, 0.07), transparent 60%),
+    var(--paper);
+}
+
+/* ---------- ledger — money and numbers ---------- */
+
+:root[data-atmosphere='ledger'] {
+  --paper: #0d0f0e;
+  --paper-raised: #141716;
+  --paper-sunken: #080909;
+  --ink: #e9ece7;
+  --ink-dim: #a3aaa1;
+  --ink-faint: #6f756e;
+  --accent: #c96f5e;
+  --accent-soft: rgba(201, 111, 94, 0.13);
+  --accent-line: rgba(201, 111, 94, 0.42);
+  --rule: rgba(233, 236, 231, 0.12);
+  --rule-strong: rgba(233, 236, 231, 0.22);
+}
+
+:root[data-atmosphere='ledger'][data-theme='light'] {
+  --paper: #eef0ea;
+  --paper-raised: #e4e7df;
+  --paper-sunken: #dbded6;
+  --ink: #141613;
+  --ink-dim: #4a4f49;
+  --ink-faint: #787e77;
+  --accent: #a03c2e;
+  --accent-soft: rgba(160, 60, 46, 0.1);
+  --accent-line: rgba(160, 60, 46, 0.45);
+  --rule: rgba(20, 22, 19, 0.12);
+  --rule-strong: rgba(20, 22, 19, 0.24);
+}
+
+[data-atmosphere='ledger'] .room {
+  background:
+    radial-gradient(120% 80% at 50% -20%, rgba(160, 60, 46, 0.06), transparent 60%),
+    var(--paper);
+}

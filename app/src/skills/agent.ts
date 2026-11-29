@@ -40,7 +40,9 @@ export function startSubAgent(opts: Options, stream: AgentStream = streamChat): 
   let settled = false
   let closed = false
   let chars = 0
-  let timer: number | undefined
+  // `ReturnType<typeof setTimeout>`: number under DOM typings, NodeJS.Timeout
+  // when @types/node is in the program (styles/atmosphere.test.ts pulls it in).
+  let timer: ReturnType<typeof setTimeout> | undefined
 
   const fiber = kernel.plugin((ctx) => {
     ctx.effect(() => () => {

@@ -5,6 +5,7 @@ import { runPerfSuite } from './perf'
 import './styles/tokens.css'
 import './styles/base.css'
 import './styles/room.css'
+import './styles/atmosphere.css'
 
 const root = document.getElementById('root')!
 

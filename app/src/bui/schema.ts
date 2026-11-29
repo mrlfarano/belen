@@ -97,6 +97,18 @@ const ChartBlock = z
     }
   })
 
+/**
+ * The model's suggestion for how the room should feel. Deliberately lenient:
+ * the name is a plain string here and resolves strictly against the
+ * atmosphere registry, so an unknown name from a future provider fails
+ * nothing — the block is dropped at apply time and the rest of the payload
+ * renders as usual.
+ */
+const AtmosphereBlock = z.object({
+  type: z.literal('atmosphere'),
+  name: z.string().max(24),
+})
+
 export const BuiBlockSchema = z.discriminatedUnion('type', [
   TextBlock,
   TableBlock,
@@ -106,6 +118,7 @@ export const BuiBlockSchema = z.discriminatedUnion('type', [
   TimelineBlock,
   WorkerBlock,
   ChartBlock,
+  AtmosphereBlock,
 ])
 
 export const BuiPayloadSchema = z.object({

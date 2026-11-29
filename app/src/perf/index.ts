@@ -32,6 +32,8 @@ export type PerfReport = {
   streamTokens: number
   streamDroppedFrames: number
   streamFrames: number
+  swapDroppedFrames: number
+  swapSwaps: number
   collectedAt: string
   budget: Record<string, { target: number; unit: string; pass: boolean }>
 }
@@ -43,6 +45,7 @@ const BUDGET = {
   startupMs: { target: 1000, unit: 'ms' },
   keystrokeP99Ms: { target: 5, unit: 'ms' },
   droppedFrames: { target: 0, unit: 'frames' },
+  swapDroppedFrames: { target: 0, unit: 'frames' },
   workingSetBytes: { target: 120 * 1024 * 1024, unit: 'bytes' },
   exeBytes: { target: 15 * 1024 * 1024, unit: 'bytes' },
 } as const
@@ -193,6 +196,48 @@ export async function streamProbe(tokens = 2000) {
   return { tokens, ...frames }
 }
 
+/**
+ * Streams tokens while the room's atmosphere attribute flips four times —
+ * the paint-only swap must never cost a frame (plan 06-atmosphere.md A6/R3).
+ * Leaves the room back at base.
+ */
+export async function atmosphereProbe(tokens = 2000) {
+  const target = (
+    window as unknown as {
+      __belen?: {
+        push: (delta: string) => void
+        append: (kind: string, text?: string) => string
+        setActive: (id: string | null) => void
+      }
+    }
+  ).__belen
+
+  if (!target)
+    return { tokens: 0, dropped: 0, frames: 0, medianFrameMs: 0, maxFrameMs: 0, swaps: 0 }
+
+  const id = target.append('assistant', '')
+  target.setActive(id)
+
+  // Each name is a real token set in styles/atmosphere.css; '' is base.
+  const names = ['storybook', 'night-shift', 'ledger', '']
+  const monitor = frameMonitor(240)
+  const every = Math.max(1, Math.floor(tokens / names.length))
+  let swaps = 0
+  for (let i = 0; i < tokens; i++) {
+    target.push('word ')
+    if (i % 6 === 0) await nextFrame()
+    if (i > 0 && i % every === 0 && swaps < names.length) {
+      document.documentElement.dataset.atmosphere = names[swaps]
+      swaps += 1
+    }
+  }
+  const frames = await monitor
+
+  delete document.documentElement.dataset.atmosphere
+  target.setActive(null)
+  return { tokens, swaps, ...frames }
+}
+
 export async function runPerfSuite(): Promise<PerfReport> {
   // Let the window settle and try to take focus: an occluded WebView2 throttles
   // rAF, which would make the frame numbers measure the window state, not BELEN.
@@ -202,6 +247,7 @@ export async function runPerfSuite(): Promise<PerfReport> {
   const rust = await rustSnapshot()
   const keys = await keystrokeProbe(120)
   const stream = await streamProbe(2000)
+  const swaps = await atmosphereProbe(2000)
   const frames = await frameMonitor(180)
   const long = await longTaskMonitor(600)
 
@@ -234,6 +280,8 @@ export async function runPerfSuite(): Promise<PerfReport> {
     streamTokens: stream.tokens,
     streamDroppedFrames: stream.dropped,
     streamFrames: stream.frames,
+    swapDroppedFrames: swaps.dropped,
+    swapSwaps: swaps.swaps,
     collectedAt: new Date().toISOString(),
   }
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { toolPrompt, workspaceLine } from './prompt'
+import { atmosphereDirective, atmosphereLine, toolPrompt, workspaceLine } from './prompt'
 import { toolsFor } from '../providers/tools'
 import type { AppConfig } from '../providers/types'
 
@@ -64,5 +64,34 @@ describe('workspaceLine', () => {
   it('says nothing when the root is unknown', () => {
     expect(workspaceLine(undefined)).toBe('')
     expect(workspaceLine('   ')).toBe('')
+  })
+})
+
+describe('atmosphereDirective', () => {
+  it('teaches the convention when adaptation is on', () => {
+    const directive = atmosphereDirective(true)
+    expect(directive).toContain('"type":"atmosphere"')
+    expect(directive).toContain('night-shift')
+    expect(directive).toContain('never emit one')
+  })
+
+  it('says nothing when adaptation is pinned or off', () => {
+    expect(atmosphereDirective(false)).toBe('')
+  })
+})
+
+describe('atmosphereLine', () => {
+  it('names the mounted atmosphere and its tone', () => {
+    const line = atmosphereLine('ledger')
+    expect(line).toContain('Ledger')
+    expect(line).toContain('ledger — exact and numerical')
+  })
+
+  it('says nothing in the base look', () => {
+    expect(atmosphereLine(null)).toBe('')
+  })
+
+  it('says nothing for an unknown name', () => {
+    expect(atmosphereLine('crimson-midnight')).toBe('')
   })
 })

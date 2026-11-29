@@ -62,6 +62,8 @@ export function createRoomStore(initial?: Partial<Pick<RoomState, 'id' | 'title'
     return append(source.kind, source.text ?? '', {
       forkOf: id,
       component: source.component,
+      // Provenance rides the fork: a block keeps the atmosphere it was born in.
+      meta: source.meta,
     })
   }
 

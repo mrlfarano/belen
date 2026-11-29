@@ -132,4 +132,29 @@ describe('BUI schema', () => {
       }),
     ).toBeNull()
   })
+
+  it('accepts an atmosphere block', () => {
+    const parsed = parseBui({
+      v: 1,
+      blocks: [{ type: 'atmosphere', name: 'night-shift' }, { type: 'text', text: 'x' }],
+    })
+    expect(parsed).not.toBeNull()
+    expect(parsed!.blocks[0]).toEqual({ type: 'atmosphere', name: 'night-shift' })
+  })
+
+  it('accepts an atmosphere name the schema has never heard of — the registry decides, not the wire', () => {
+    const parsed = parseBui({
+      v: 1,
+      blocks: [{ type: 'atmosphere', name: 'crimson-midnight' }],
+    })
+    expect(parsed).not.toBeNull()
+  })
+
+  it('rejects an atmosphere block with no name', () => {
+    expect(parseBui({ v: 1, blocks: [{ type: 'atmosphere' }] })).toBeNull()
+  })
+
+  it('rejects an oversized atmosphere name', () => {
+    expect(parseBui({ v: 1, blocks: [{ type: 'atmosphere', name: 'x'.repeat(25) }] })).toBeNull()
+  })
 })

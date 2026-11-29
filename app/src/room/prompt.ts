@@ -1,5 +1,6 @@
 import type { ToolSchema } from '../providers/tools'
 import type { AppConfig } from '../providers/types'
+import { resolve } from '../atmosphere/registry'
 
 /**
  * The part of the system prompt that describes what the model can do beyond
@@ -51,4 +52,32 @@ export function toolPrompt(config: AppConfig | null | undefined, tools: ToolSche
 export function workspaceLine(root: string | undefined): string {
   const clean = root?.trim()
   return clean ? `The workspace root is ${clean}.` : ''
+}
+
+/**
+ * When adaptation is on: how and when to suggest an atmosphere, and when the
+ * room must stay as it is. Off when adaptation is pinned or off — a pinned
+ * room should not be talked out of its feel.
+ */
+export function atmosphereDirective(enabled: boolean): string {
+  return enabled
+    ? 'When the topic clearly shifts to trip or event planning, to programming or ' +
+        'developer tools, or to money and numbers, open your bui fence with an ' +
+        'atmosphere block — {"type":"atmosphere","name":"storybook"} for planning, ' +
+        '"night-shift" for code and tools, "ledger" for money — as the first block, ' +
+        'then answer normally. In sensitive conversations (grief, bad health news, ' +
+        'legal trouble) never emit one. When the topic settles back to general chat, ' +
+        'emit {"type":"atmosphere","name":"base"}.'
+    : ''
+}
+
+/**
+ * While an atmosphere is mounted: one line so tone survives across turns.
+ * Nothing when the room is in its base look.
+ */
+export function atmosphereLine(name: string | null): string {
+  if (!name) return ''
+  const atmosphere = resolve(name)
+  if (!atmosphere) return ''
+  return `The room is dressed for ${atmosphere.label}: ${atmosphere.tone}. Keep tone and suggestions in that register.`
 }

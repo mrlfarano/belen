@@ -14,6 +14,21 @@ export type ProviderDef = {
 
 export type AuthMode = 'apiKey' | 'bearer' | 'env' | 'oauth'
 
+/** The reasoning knob a mode may ask for; the wire decides what it can carry. */
+export type ReasoningEffort = 'off' | 'low' | 'medium' | 'high'
+
+/**
+ * What a mode changes about one send. Every field optional; absent fields
+ * keep the provider's own setting. `model` must name a model from the same
+ * provider's list — a mode never reaches across providers.
+ */
+export type ModeSpec = {
+  model?: string
+  reasoning?: ReasoningEffort
+  temperature?: number
+  maxTokens?: number
+}
+
 export type ProviderSpec = {
   kind: string
   baseUrl: string
@@ -22,6 +37,10 @@ export type ProviderSpec = {
   auth?: string
   headerName?: string
   envVar?: string
+  /** Generation knobs a mounted atmosphere's mode resolved for this send. */
+  temperature?: number
+  maxTokens?: number
+  reasoning?: ReasoningEffort
 }
 
 export type ModelInfo = {
@@ -73,6 +92,12 @@ export type ProviderConfig = {
   authMode?: AuthMode
   envVar?: string
   oauth?: OAuthConfig
+  /**
+   * Mode overrides keyed by atmosphere name (plan 06-atmosphere.md §3.8).
+   * The registry ships defaults; an entry here replaces that atmosphere's
+   * mode on this provider — e.g. point night-shift at your local reasoner.
+   */
+  modes?: Record<string, ModeSpec>
 }
 
 export type OAuthConfig = {
@@ -133,6 +158,21 @@ export type ToolsConfig = {
   askBefore?: AskBefore
 }
 
+export type AtmosphereMode = 'auto' | 'pinned' | 'off'
+
+/**
+ * How the room's feel follows the topic (Settings → Chat → Atmosphere, plus
+ * ⌘K's "Pin this feel" / "Stop adapting"). Room-side only: the broker never
+ * reads this section.
+ */
+export type AtmosphereConfig = {
+  mode?: AtmosphereMode
+  /** The atmosphere kept while mode is 'pinned'. */
+  pinned?: string
+  /** Reserved for typography-level dressing; only 'background' is wired (plan 06-atmosphere.md, R3). */
+  intensity?: 'background' | 'full'
+}
+
 export type AppConfig = {
   provider?: ProviderConfig
   skills?: string[]
@@ -147,4 +187,5 @@ export type AppConfig = {
    */
   workspace?: string
   tools?: ToolsConfig
+  atmosphere?: AtmosphereConfig
 }

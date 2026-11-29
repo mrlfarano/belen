@@ -13,7 +13,9 @@ import { loadOAuth } from '../providers/auth'
 import {
   ASK_BEFORE_OPTIONS,
   CHAT_WIDTHS,
+  atmosphereOf,
   toolsOf,
+  withAtmosphere,
   withChatWidth,
   withTools,
   widthOf,
@@ -21,6 +23,7 @@ import {
 } from '../providers/config'
 import type {
   AppConfig,
+  AtmosphereConfig,
   AuthMode,
   ChatWidth,
   DeviceStart,
@@ -407,6 +410,12 @@ export default function Settings(props: Props) {
     props.onChange?.(next)
   }
 
+  const changeAtmosphere = async (patch: Partial<AtmosphereConfig>) => {
+    const next = withAtmosphere(props.config, patch)
+    await saveConfig(next)
+    props.onChange?.(next)
+  }
+
   const changeWorkspace = async (raw: string) => {
     setWorkspaceField(raw)
     const next = withWorkspace(props.config, raw)
@@ -522,6 +531,31 @@ export default function Settings(props: Props) {
               files (.env, keys, the key store) are refused by a Rust broker.
             </p>
           </label>
+
+          <div class="field">
+            <span class="field-label">Atmosphere</span>
+            <div class="width-options" role="group" aria-label="Atmosphere adaptation">
+              <button
+                class="width-option"
+                classList={{ active: atmosphereOf(props.config) === 'auto' }}
+                onClick={() => void changeAtmosphere({ mode: 'auto' })}
+              >
+                Adapt to topic
+              </button>
+              <button
+                class="width-option"
+                classList={{ active: atmosphereOf(props.config) === 'off' }}
+                onClick={() => void changeAtmosphere({ mode: 'off' })}
+              >
+                Off
+              </button>
+            </div>
+            <p class="hint-line">
+              The room's feel follows the conversation's topic — storybook for planning,
+              night shift for code, ledger for money. Pin the current feel or stop adapting
+              from the palette (⌘ K). A pinned feel ignores suggestions until you return here.
+            </p>
+          </div>
 
           <div class="field">
             <span class="field-label">Tools</span>

@@ -5,6 +5,35 @@ All notable changes to BELEN are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.7.0] — 2026-11-29
+
+### Added
+
+- **Atmosphere — the room's feel follows the topic.** Chat about a trip and the
+  room dresses for planning; drift into debugging and it dresses for work; talk
+  money and it goes ledger. The model opens its bui fence with an atmosphere
+  block, and the room cross-fades a full token set — paper, ink, accent,
+  rules — with two consecutive replies required before anything changes, so a
+  conversation that flits between topics never strobes. Three sets ship
+  (storybook, night shift, ledger) plus the base look; blocks keep the
+  atmosphere they were born in, so a pinned itinerary stays storybook after
+  the room moves on. Stop or pin from ⌘ K ("Pin this feel", "Stop adapting")
+  or Settings → Chat → Atmosphere. Sensitive conversations are never dressed:
+  the instruction and the registry both refuse.
+
+### Changed
+
+- **The model can follow the feel (modes).** Each atmosphere carries a mode —
+  storybook answers loose and fast, night shift reasons hard at low
+  temperature, ledger goes exact and literal. Modes stay inside the
+  configured provider, and local servers (Ollama, LM Studio) simply keep
+  their answers as they were.
+- **Temperature and max tokens finally reach the wire.** The settings form
+  always collected them, but the broker never sent them; they ride every
+  request now, and Anthropic's max tokens makes room for thinking budgets
+  instead of sitting at a hardcoded 4 096.
+
+
 ## [0.6.1] — 2026-11-25
 
 ### Fixed
