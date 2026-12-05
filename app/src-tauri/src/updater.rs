@@ -1,7 +1,9 @@
 //! Portable self-update: check the release feed, verify, swap the exe, restart.
 //!
-//! BELEN ships as a single portable `BELEN.exe` with `data/` beside it, so an
-//! update is a signed file swap, not an installer run. The feed is
+//! BELEN ships as a single portable executable with `data/` beside it, so an
+//! update is a signed file swap, not an installer run — on macOS the
+//! executable may sit inside a `BELEN.app`, and the bundle's version follows.
+//! The feed is
 //! `latest.json` on the GitHub release, signed with Ed25519; the public key is
 //! compiled into this binary. Nothing checks or downloads unless the user asks
 //! from the About tab — no unprompted network traffic.
@@ -286,6 +288,11 @@ pub async fn apply(
     }
 
     swap(&exe, &new_path, &old_path)?;
+    // Inside a bundle the app is more than its executable: Finder and
+    // LaunchServices read the version from the bundle's plist, so it follows.
+    if let Some(bundle) = crate::keys::app_bundle_of(&exe) {
+        set_bundle_version(&bundle, &manifest.version);
+    }
     Ok(UpdateInfo {
         version: manifest.version,
         notes: manifest.notes,
@@ -317,6 +324,43 @@ fn swap(exe: &Path, new_path: &Path, old_path: &Path) -> Result<(), String> {
         return Err(format!("could not move the new exe into place (rolled back): {e}"));
     }
     Ok(())
+}
+
+/// Write `version` into a bundle's `Info.plist` — the two keys Finder,
+/// Spotlight and LaunchServices read. Best effort: a bundle without a plist,
+/// or one Tauri did not write, keeps a stale number in Get Info and nothing
+/// worse; the update itself never fails on this.
+fn set_bundle_version(bundle: &Path, version: &str) {
+    let path = bundle.join("Contents").join("Info.plist");
+    let Ok(original) = fs::read_to_string(&path) else {
+        return;
+    };
+    let patched = ["CFBundleShortVersionString", "CFBundleVersion"]
+        .into_iter()
+        .fold(original.clone(), |text, key| replace_plist_value(&text, key, version));
+    if patched != original {
+        let _ = fs::write(&path, patched);
+    }
+}
+
+/// The `<string>` right after `<key>key</key>`, given a new value. Textual on
+/// purpose — Tauri writes the plist as XML and a version is digits and dots —
+/// and strict about the shape: a key that is missing, or followed by anything
+/// but a string, leaves the text as it is.
+fn replace_plist_value(plist: &str, key: &str, value: &str) -> String {
+    let tag = format!("<key>{key}</key>");
+    let Some(start) = plist.find(&tag) else {
+        return plist.to_string();
+    };
+    let after = plist[start + tag.len()..].trim_start();
+    let Some(body) = after.strip_prefix("<string>") else {
+        return plist.to_string();
+    };
+    let Some(len) = body.find("</string>") else {
+        return plist.to_string();
+    };
+    let from = plist.len() - body.len();
+    format!("{}{value}{}", &plist[..from], &body[len..])
 }
 
 /// Copy the running executable's permission mode onto the downloaded file, so
@@ -604,6 +648,71 @@ mod tests {
         assert_eq!(old_path, Path::new("/somewhere/BELEN.old"));
 
         assert!(staged_paths(Path::new("")).is_err());
+    }
+
+    /// The bundle Tauri writes, with only the keys that matter here.
+    const TAURI_PLIST: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>
+<plist version=\"1.0\">
+<dict>
+\t<key>CFBundleExecutable</key>
+\t<string>belen</string>
+\t<key>CFBundleIdentifier</key>
+\t<string>dev.belen.desktop</string>
+\t<key>CFBundleShortVersionString</key>
+\t<string>0.8.0</string>
+\t<key>CFBundleVersion</key>
+\t<string>0.8.0</string>
+</dict>
+</plist>
+";
+
+    #[test]
+    fn plist_version_follows_the_update() {
+        let patched = ["CFBundleShortVersionString", "CFBundleVersion"]
+            .into_iter()
+            .fold(TAURI_PLIST.to_string(), |text, key| {
+                replace_plist_value(&text, key, "0.9.0")
+            });
+
+        assert!(patched.contains("<key>CFBundleShortVersionString</key>\n\t<string>0.9.0</string>"));
+        assert!(patched.contains("<key>CFBundleVersion</key>\n\t<string>0.9.0</string>"));
+        // Everything else is as it was.
+        assert!(patched.contains("<string>dev.belen.desktop</string>"));
+        assert!(patched.contains("<string>belen</string>"));
+        assert!(!patched.contains("0.8.0"));
+    }
+
+    #[test]
+    fn plist_is_left_alone_when_the_shape_is_not_ours() {
+        // A key that is not there.
+        assert_eq!(replace_plist_value(TAURI_PLIST, "LSMinimumSystemVersion", "11.0"), TAURI_PLIST);
+        // A key followed by something other than a string.
+        let array = "<dict>\n\t<key>CFBundleVersion</key>\n\t<array/>\n</dict>";
+        assert_eq!(replace_plist_value(array, "CFBundleVersion", "9"), array);
+        // A string that never closes.
+        let open = "<dict>\n\t<key>CFBundleVersion</key>\n\t<string>9\n</dict>";
+        assert_eq!(replace_plist_value(open, "CFBundleVersion", "9"), open);
+        // Not a plist.
+        assert_eq!(replace_plist_value("bplist00", "CFBundleVersion", "9"), "bplist00");
+    }
+
+    #[test]
+    fn a_bundle_gets_its_version_and_nothing_else_is_written() {
+        let root = std::env::temp_dir().join(format!("belen-plist-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let bundle = root.join("BELEN.app");
+        fs::create_dir_all(bundle.join("Contents")).unwrap();
+        fs::write(bundle.join("Contents/Info.plist"), TAURI_PLIST).unwrap();
+
+        set_bundle_version(&bundle, "0.9.0");
+        let text = fs::read_to_string(bundle.join("Contents/Info.plist")).unwrap();
+        assert!(text.contains("<string>0.9.0</string>"));
+        assert!(!text.contains("0.8.0"));
+
+        // No plist, nothing to write: not an error, and no bundle appears.
+        set_bundle_version(&root.join("NotAn.app"), "0.9.0");
+        assert!(!root.join("NotAn.app").exists());
+        let _ = fs::remove_dir_all(&root);
     }
 
     #[cfg(unix)]

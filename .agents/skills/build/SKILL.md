@@ -110,8 +110,9 @@ gh run list --repo mrlfarano/belen --limit 1
 gh run watch <run-id> --repo mrlfarano/belen --exit-status
 ```
 
-Green means both binaries exist on HAMMER in `~/builds/belen/` (`BELEN`,
-`BELEN.exe`) and as the `belen-macos` / `belen-windows` artifacts. Red means
+Green means `BELEN`, `BELEN.app.zip` and `BELEN.exe` exist on HAMMER in
+`~/builds/belen/` — the binaries as the `belen-macos` / `belen-windows`
+artifacts, the zip not among them. Red means
 read the log, fix, commit, push, watch again — the release waits for green.
 A run sitting `queued` means HAMMER is down or logged out:
 `gh api repos/mrlfarano/belen/actions/runners`; on HAMMER itself,
@@ -121,7 +122,7 @@ A run sitting `queued` means HAMMER is down or logged out:
 
 This is the gate before anything public happens. Show the user, in one
 message: the version (with the patch/minor reason), the changelog entry
-verbatim, the one-line update notes, and the two assets about to be
+verbatim, the one-line update notes, and the assets about to be
 uploaded. Publishing creates a public release that every install
 auto-updates from, so wait for an explicit go. An edit to the changelog or
 notes at this point is cheap — take it, re-commit, and let the docs-only
@@ -130,7 +131,8 @@ build run.
 ## 9. Publish — Windows first, then macOS
 
 The Windows `publish` creates the `vX.Y.Z` release with both assets in one
-operation; the macOS call adds its pair to it. Never draft-first, never
+operation; the macOS call adds its pair, and `BELEN.app.zip` for a first
+install, to it. Never draft-first, never
 create or move tags by hand. If this is HAMMER and the binaries are local,
 skip the copy.
 
@@ -138,16 +140,17 @@ skip the copy.
 rm -rf /tmp/belen-rel && mkdir -p /tmp/belen-rel/win /tmp/belen-rel/mac
 cp ~/builds/belen/BELEN.exe /tmp/belen-rel/win/
 cp ~/builds/belen/BELEN     /tmp/belen-rel/mac/
+cp ~/builds/belen/BELEN.app.zip /tmp/belen-rel/mac/
 pnpm --dir app release sign /tmp/belen-rel/win/BELEN.exe --out=/tmp/belen-rel/win/latest.json --notes="<update-dialog notes>"
 pnpm --dir app release sign /tmp/belen-rel/mac/BELEN --platform=macos --out=/tmp/belen-rel/mac/latest-macos.json --notes="<update-dialog notes>"
 pnpm --dir app release publish /tmp/belen-rel/win/BELEN.exe /tmp/belen-rel/win/latest.json
-pnpm --dir app release publish /tmp/belen-rel/mac/BELEN /tmp/belen-rel/mac/latest-macos.json --platform=macos
+pnpm --dir app release publish /tmp/belen-rel/mac/BELEN /tmp/belen-rel/mac/latest-macos.json --platform=macos /tmp/belen-rel/mac/BELEN.app.zip
 ```
 
 ## 10. Verify, then hand off to the user
 
 ```bash
-gh release view vX.Y.Z --repo mrlfarano/belen   # four assets: both binaries + both manifests
+gh release view vX.Y.Z --repo mrlfarano/belen   # five assets: both binaries, both manifests, BELEN.app.zip
 ```
 
 Both feeds resolve at
@@ -156,3 +159,6 @@ and `latest-macos.json` at the same path — fetch each and check its
 `version` field. Then tell the user: **Settings → About → Check for updates
 → Update & restart**. Done means the About tab shows the new version and the
 room says `BELEN X.Y.Z installed.`
+A Mac install still on a bare `BELEN` updates as it is; it becomes
+`BELEN.app` when the user unzips `BELEN.app.zip` beside it — say so with
+the hand-off, and put it in the update notes.

@@ -15,7 +15,8 @@ BELEN is a native Windows and macOS (Apple Silicon) room where you type, the mod
 - **Bring your own provider.** OpenAI-compatible endpoints, Anthropic, Google, Ollama, LM Studio — keys stored locally, encrypted with DPAPI on Windows, the login Keychain on macOS.
 - **Tools, on from the start.** She knows the date and time. Web search and page reading, file tools and commands (PowerShell on Windows, zsh on macOS) work from the first run — in your home folder, or a workspace you choose in Settings → Chat — and by default each command and file change waits for you in the room, showing exactly what it would do. Switch any class off in Settings → Chat. Web search needs no key: it reads Bing's results page under the app's own name, and says so when the engine refuses.
 - **Cordis-spined plugin runtime.** Skills and plugins load from manifests via a reversible-effect kernel (Context · Fiber · Service) that runs inside the webview (WebView2 on Windows, WKWebView on macOS) — no Node shipped.
-- **Portable.** One folder, no installer, no admin, no registry — `data/` lives beside the executable. ~10 MB.
+- **Portable.** One folder, no installer, no admin, no registry — `data/` lives beside the app: beside the executable on Windows, beside `BELEN.app` on macOS. ~10 MB.
+- **A real app on macOS.** `BELEN.app` carries the logo into the Dock, Finder, Spotlight and Cmd-Tab, and opens with a double-click. Updates still swap one file inside it.
 - **Fast by budget.** Cold start ≤ 400 ms, warm launch ≤ 120 ms, p99 keystroke ≤ 5 ms, zero dropped frames, idle working set ≤ 120 MB — enforced by `pnpm perf` against the real binary.
 
 ## Requirements
@@ -40,18 +41,20 @@ macOS (Apple Silicon):
 
 ```bash
 pnpm install
-pnpm tauri build --no-bundle
+pnpm tauri build --bundles app     # --no-bundle for the bare executable alone
 ```
 
-Then run `src-tauri/target/release/belen`. A downloaded release `BELEN` is
-unsigned — first put it in a writable folder (`~/Apps/BELEN/`, **not**
-`/Applications`: `data/` cannot be created there), then:
+Then open `src-tauri/target/release/bundle/macos/BELEN.app`.
 
-```bash
-chmod +x BELEN
-xattr -d com.apple.quarantine BELEN   # only if a browser downloaded it
-./BELEN
-```
+A downloaded release is unsigned. Unzip `BELEN.app.zip` and put `BELEN.app`
+in a writable folder (`~/Apps/`) — or in `/Applications`, where `data/`
+cannot sit beside it and goes to `~/Library/Application Support/BELEN`
+instead. macOS stops the first launch: after trying to open it once,
+**System Settings → Privacy & Security → Open Anyway** (macOS 14 and
+earlier: right-click `BELEN.app` → **Open**).
+
+An install that already has a bare `BELEN` with `data/` beside it keeps
+everything: drop `BELEN.app` into the same folder.
 
 After an update, macOS may ask for Keychain access ("BELEN wants to use your
 confidential information…") — choose **Always Allow**, or saved keys cannot
@@ -72,6 +75,7 @@ be read.
 | `scripts/build.ps1` | Debug build (VsDevCmd + machine overrides) |
 | `scripts/build.ps1 -Release` | Release build with LTO |
 | `scripts/build.ps1 -TauriBuild` | Portable build, no installer |
+| `pnpm tauri build --bundles app` | The Mac app: `BELEN.app`, with the bare executable beside it |
 | `scripts/build.ps1 -Test` | Rust unit tests (DPAPI, updater) |
 | `pnpm release init` | Create the update signing keypair (once) |
 | `pnpm release sign <BELEN.exe>` | Hash + sign the exe, write `latest.json` |
@@ -88,7 +92,7 @@ Webview (WebView2 / WKWebView)
 Rust core
 ├── Tauri commands + channels
 ├── key store        → DPAPI on Windows (data/keys/*.dpapi), login Keychain on macOS
-├── data root        → data/ beside the executable
+├── data root        → data/ beside the executable (beside BELEN.app on macOS)
 └── perf snapshot    → working set, exe size, boot time
 ```
 
@@ -120,7 +124,7 @@ instance → first window) **72 ms** against the 150 ms gate.
 ## Portable
 
 Copy `%USERPROFILE%\.belen-target\release\belen.exe` to any folder as `BELEN.exe`.
-Data (`config.json`, `belen.db`, `keys/`, `exports/`) is created in `data/` beside it.
+Data (`config.json`, `belen.db`, `keys/`, `exports/`) is created in `data/` beside it — on macOS beside `BELEN.app`, or in `~/Library/Application Support/BELEN` when the app sits in `/Applications`.
 No installer, no admin rights, no registry. The portable folder measures **9.8 MB**
 with the perf report included.
 
@@ -130,8 +134,9 @@ BELEN updates itself, on demand: Settings → About → **Check for updates** (a
 the `Ctrl+K` palette, `⌘K` on Mac). The check fetches a signed manifest
 (`latest.json` on Windows, `latest-macos.json` on macOS) from the GitHub
 releases, verifies it with an Ed25519 key compiled into the binary, and — after you
-confirm — downloads the new build, hash-checks it, swaps it in place and restarts.
-`data/` is never touched; debug builds refuse to update.
+confirm — downloads the new build, hash-checks it, swaps it in place and restarts
+(inside a Mac `BELEN.app`, the executable within the bundle — Finder's version
+follows). `data/` is never touched; debug builds refuse to update.
 
 Cutting a release:
 
@@ -148,7 +153,7 @@ Bump the version in `package.json`, `tauri.conf.json` and `Cargo.toml` together 
 other feed (loopback http allowed) for local rehearsals. Releases cover both
 platforms — `release sign` / `publish` take `--platform=macos` (`BELEN` →
 `latest-macos.json`); Windows publishes first, macOS adds to the same release
-(the full loop is in AGENTS.md).
+— `BELEN`, its manifest and `BELEN.app.zip` (the full loop is in AGENTS.md).
 
 ## Repository layout
 

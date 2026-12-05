@@ -1,4 +1,8 @@
-use std::{fs, path::PathBuf};
+use std::{
+    fs,
+    io,
+    path::{Path, PathBuf},
+};
 
 #[cfg(windows)]
 use windows::Win32::Foundation::{HLOCAL, LocalFree};
@@ -15,7 +19,11 @@ const KEYCHAIN_SERVICE: &str = "dev.belen.desktop";
 #[cfg(target_os = "macos")]
 const ERR_SEC_ITEM_NOT_FOUND: i32 = -25300;
 
-/// `data/` lives beside the executable unless `BELEN_DATA_DIR` overrides it.
+/// `data/` lives beside the app — for a bare executable, beside it; inside a
+/// `BELEN.app`, beside the *bundle*, since inside one every reinstall would
+/// start empty — unless `BELEN_DATA_DIR` overrides it. Where that folder
+/// cannot hold a `data/` (the app sits in `/Applications`), the data goes to
+/// `~/Library/Application Support/BELEN`.
 pub fn data_root() -> Result<PathBuf, String> {
     if let Ok(p) = std::env::var("BELEN_DATA_DIR") {
         let p = PathBuf::from(p);
@@ -24,12 +32,53 @@ pub fn data_root() -> Result<PathBuf, String> {
     }
 
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-    let dir = exe
-        .parent()
-        .ok_or("executable has no parent directory")?
-        .join("data");
-    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    Ok(dir)
+    resolve_data_root(&exe, crate::tools::home_dir())
+}
+
+/// The `data/` rule above, for an executable and a home folder the caller
+/// names — so a test can pose as an app in a folder that cannot be written.
+fn resolve_data_root(exe: &Path, home: Option<PathBuf>) -> Result<PathBuf, String> {
+    let beside = data_beside(exe)?;
+    match fs::create_dir_all(&beside) {
+        Ok(()) => return Ok(beside),
+        Err(e) if e.kind() == io::ErrorKind::PermissionDenied => {}
+        Err(e) => return Err(e.to_string()),
+    }
+
+    let support = home
+        .ok_or("the home folder is unknown")?
+        .join("Library")
+        .join("Application Support")
+        .join("BELEN");
+    fs::create_dir_all(&support).map_err(|e| e.to_string())?;
+    Ok(support)
+}
+
+/// `data/` beside the executable — or beside the bundle it runs from.
+fn data_beside(exe: &Path) -> Result<PathBuf, String> {
+    match app_bundle_of(exe) {
+        Some(bundle) => Ok(bundle
+            .parent()
+            .ok_or("the app bundle has no parent folder")?
+            .join("data")),
+        None => Ok(exe
+            .parent()
+            .ok_or("executable has no parent directory")?
+            .join("data")),
+    }
+}
+
+/// The bundle an executable runs from, when it is `…/X.app/Contents/MacOS/<exe>`.
+pub fn app_bundle_of(exe: &Path) -> Option<PathBuf> {
+    let macos = exe.parent()?;
+    let contents = macos.parent()?;
+    if macos.file_name()? != std::ffi::OsStr::new("MacOS")
+        || contents.file_name()? != std::ffi::OsStr::new("Contents")
+    {
+        return None;
+    }
+    let bundle = contents.parent()?;
+    (bundle.extension()? == std::ffi::OsStr::new("app")).then(|| bundle.to_path_buf())
 }
 
 /// Key ids historically used `provider:<id>`; `:` is illegal in Windows file
@@ -146,6 +195,80 @@ fn unprotect(data: &[u8]) -> Result<Vec<u8>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn app_bundle_of_recognises_the_bundle_shape() {
+        let bundle = Path::new("/Apps/BELEN.app");
+        let exe = bundle.join("Contents").join("MacOS").join("belen");
+        assert_eq!(app_bundle_of(&exe), Some(bundle.to_path_buf()));
+
+        // A bare executable, a Windows path and look-alike folders are no bundle.
+        assert_eq!(app_bundle_of(Path::new("/Apps/BELEN")), None);
+        assert_eq!(app_bundle_of(Path::new(r"C:\Apps\BELEN.exe")), None);
+        assert_eq!(
+            app_bundle_of(Path::new("/Apps/BELEN.app/Contents/Resources/belen")),
+            None
+        );
+        assert_eq!(
+            app_bundle_of(Path::new("/Apps/BELEN.apps/Contents/MacOS/belen")),
+            None
+        );
+    }
+
+    #[test]
+    fn data_sits_beside_the_app() {
+        // Inside a bundle, beside the bundle — never inside it.
+        let exe = Path::new("/Apps/BELEN.app/Contents/MacOS/belen");
+        assert_eq!(data_beside(exe).unwrap(), Path::new("/Apps/data"));
+        assert_eq!(data_beside(Path::new("/Apps/BELEN")).unwrap(), Path::new("/Apps/data"));
+    }
+
+    fn scratch(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("belen-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn data_goes_beside_the_app_when_the_folder_takes_it() {
+        let root = scratch("data-beside-test");
+        let bundle = root.join("Apps/BELEN.app");
+        fs::create_dir_all(bundle.join("Contents/MacOS")).unwrap();
+        let exe = bundle.join("Contents/MacOS/belen");
+        fs::write(&exe, b"not really an executable").unwrap();
+
+        let resolved = resolve_data_root(&exe, None).expect("beside the app");
+
+        assert_eq!(resolved, root.join("Apps/data"));
+        assert!(resolved.is_dir());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// A folder that will not take a new directory, as `/Applications` will not
+    /// for whoever did not install there.
+    #[cfg(unix)]
+    #[test]
+    fn data_falls_back_to_application_support_when_the_folder_refuses_it() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let root = scratch("data-fallback-test");
+        let apps = root.join("Apps");
+        let home = root.join("home");
+        fs::create_dir_all(apps.join("BELEN.app/Contents/MacOS")).unwrap();
+        fs::create_dir_all(&home).unwrap();
+        fs::set_permissions(&apps, fs::Permissions::from_mode(0o555)).unwrap();
+
+        let exe = apps.join("BELEN.app/Contents/MacOS/belen");
+        let resolved = resolve_data_root(&exe, Some(home.clone()));
+
+        fs::set_permissions(&apps, fs::Permissions::from_mode(0o755)).unwrap();
+        let resolved = resolved.expect("the fallback keeps the app usable");
+        assert_eq!(resolved, home.join("Library/Application Support/BELEN"));
+        assert!(resolved.is_dir());
+        assert!(!apps.join("data").exists());
+        let _ = fs::remove_dir_all(&root);
+    }
 
     #[cfg(windows)]
     #[test]

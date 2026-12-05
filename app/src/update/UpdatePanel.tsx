@@ -121,7 +121,7 @@ export default function UpdatePanel(props: Props) {
       </Show>
 
       <p class="hint-line">
-        The portable exe is swapped in place; your data is untouched. If the folder is
+        The app is swapped in place; your data is untouched. If the folder is
         read-only, download the new build from the releases page instead.
       </p>
     </div>

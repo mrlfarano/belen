@@ -1,7 +1,8 @@
 # BELEN — agent instructions
 
 BELEN is a portable Windows and macOS (Apple Silicon) app: one `BELEN.exe`
-on Windows, a bare `BELEN` on macOS, `data/` beside it, no installer. It
+on Windows, `BELEN.app` on macOS (a bare `BELEN` inside it), `data/` beside
+the app, no installer. It
 ships through **itself**: releases go to GitHub Releases, and the app's
 Settings → About tab installs them over the air.
 
@@ -40,10 +41,11 @@ app follows this exact sequence:
    gh run list --repo mrlfarano/belen --limit 1
    gh run watch <run-id> --repo mrlfarano/belen --exit-status
    ```
-   Green means both binaries are in `~/builds/belen/` on HAMMER and uploaded
-   as the `belen-macos` and `belen-windows` artifacts. To build by hand
-   instead — always on HAMMER, so through `ssh la@hammer` unless that is
-   where the session runs:
+   Green means `BELEN`, `BELEN.app.zip` and `BELEN.exe` are in
+   `~/builds/belen/` on HAMMER; the binaries are the `belen-macos` and
+   `belen-windows` artifacts, the zip is not — take it from that folder.
+   To build by hand instead — always on HAMMER, so through `ssh la@hammer`
+   unless that is where the session runs:
    ```bash
    ssh la@hammer 'zsh -lc "cd ~/dev/belen && git pull --ff-only && zsh app/scripts/build-hammer.sh"'
    ```
@@ -58,14 +60,16 @@ app follows this exact sequence:
    rm -rf /tmp/belen-rel && mkdir -p /tmp/belen-rel/win /tmp/belen-rel/mac
    cp ~/builds/belen/BELEN.exe /tmp/belen-rel/win/
    cp ~/builds/belen/BELEN     /tmp/belen-rel/mac/
+   cp ~/builds/belen/BELEN.app.zip /tmp/belen-rel/mac/
    pnpm --dir app release sign /tmp/belen-rel/win/BELEN.exe --out=/tmp/belen-rel/win/latest.json --notes="one line for the update dialog"
    pnpm --dir app release sign /tmp/belen-rel/mac/BELEN --platform=macos --out=/tmp/belen-rel/mac/latest-macos.json --notes="one line for the update dialog"
    pnpm --dir app release publish /tmp/belen-rel/win/BELEN.exe /tmp/belen-rel/win/latest.json
-   pnpm --dir app release publish /tmp/belen-rel/mac/BELEN /tmp/belen-rel/mac/latest-macos.json --platform=macos
+   pnpm --dir app release publish /tmp/belen-rel/mac/BELEN /tmp/belen-rel/mac/latest-macos.json --platform=macos /tmp/belen-rel/mac/BELEN.app.zip
    ```
    The first `publish` creates the `vX.Y.Z` release **with both assets in
-   one operation**; the second adds the macOS pair to it. Never draft-first,
-   never create or move tags by hand.
+   one operation**; the second adds the macOS pair to it, and
+   `BELEN.app.zip` — a first install's whole app — beside them. Never
+   draft-first, never create or move tags by hand.
 7. **Tell the user to update**: Settings → About → **Check for updates** →
    **Update & restart**. Done means the user confirms the new version in the
    About tab and the room shows `BELEN X.Y.Z installed.`
@@ -133,6 +137,14 @@ Docs-only pushes build too; that is fine — no release follows.
   failure; restart via `--wait-pid=<pid>` handoff so the single-instance
   plugin never sees two processes. `data/` is never touched; `.old` and the
   applied-update marker are cleaned up on next start.
+  Inside a `BELEN.app` the same swap replaces `Contents/MacOS/belen` and
+  rewrites the version in `Info.plist`. The bundle is **not sealed** — Tauri
+  only runs `codesign` with a signing identity — which is what lets one file
+  be swapped; a signing identity (the Mac plan's M4) would end that.
+- macOS ships two shapes from one build: `BELEN`, the update payload, and
+  `BELEN.app.zip`, a first install. `data/` sits beside the app; inside
+  `/Applications`, where that is not allowed, in
+  `~/Library/Application Support/BELEN`. `BELEN_DATA_DIR` overrides both.
 - Rust unit tests (DPAPI / Keychain, updater) run on HAMMER in every build
   (`app/scripts/build-hammer.sh`: all of them in a desktop session; on the
   runner and over SSH the two Keychain tests are skipped — see above), and

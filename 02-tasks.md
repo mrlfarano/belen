@@ -471,3 +471,40 @@ also stops a running stream — the palette closes itself before the window's
 key handler runs, which then sees no overlay (a reply saved at 415 of its 418
 characters). One `stopPropagation` in `CommandPalette`'s key handler is the
 fix.
+
+## A real Mac app (2026-12-04)
+
+Plan: [08-mac-app.md](08-mac-app.md) — the bundle that `05-macos-build.md`
+left unsized. B ids are the plan's.
+
+| ID | Task | Output | Evidence |
+|---|---|---|---|
+| B1 | `app_bundle_of(exe)` and the `data/` rule with its fallback | `keys.rs` | **Done** — 4 Rust tests: the bundle shape and its look-alikes; `data/` beside the bundle, never inside; beside the app when the folder takes it; Application Support when the folder refuses it |
+| B2 | The plist patch after the swap | `updater.rs` | **Done** — 3 Rust tests on Tauri's plist shape: both keys move and nothing else; a missing key, a non-string value, an unclosed string and a non-plist are left alone; a bundle without a plist gets no file. Suite 111/111, the two Keychain tests included (desktop session) |
+| B3 | The bundle and the zip in the build; extra assets in `publish`; the system floor | `build-hammer.sh`, `release.mjs`, `tauri.conf.json` | **Done** locally: `tauri build --bundles app` → 9.06 MiB `BELEN.app`, `LSMinimumSystemVersion` 11.0, icon from `icons/icon.png`; `ditto` zip 4.0 MB round-trips with the executable bit; `publish … --platform=macos <zip>` stages `BELEN`, `latest-macos.json` and `BELEN.app.zip` (a stand-in `gh`; nothing uploaded). HAMMER: the 0.9.0 release |
+| B4 | Docs, CHANGELOG, bump `0.9.0` | README, app README, AGENTS.md, the build skill, four version files | **Done** — typecheck clean, Vitest 220/220 |
+
+**Driven live** (illaoi; a rehearsal bundle under its own identifier,
+`dev.belen.desktop.rehearsal`, so the owner's running BELEN was never
+touched):
+
+- **The bundle is not sealed, and it launches.** Tauri runs `codesign` only
+  with an identity; `Contents/` holds `Info.plist`, `MacOS`, `Resources`.
+- **Icon.** macOS reports the running process as `BELEN.app`, and its icon
+  is the serif B at 1024 px — before and after an update.
+- **`data/`.** From a writable folder it appears beside `BELEN.app`, nothing
+  inside the bundle. From a folder made read-only, under a redirected home,
+  it goes to `Library/Application Support/BELEN`, and the real home is never
+  touched.
+- **Update inside the bundle, twice** (0.9.0 → 0.9.1 → 0.9.2, a loopback
+  feed serving the same bytes): one download per run, the executable in
+  `Contents/MacOS` swapped, both plist keys moved, the applied-update note
+  written beside the app and consumed by the relaunch, the newcomer up with
+  `--wait-pid`, no `.old` or `.new` left behind.
+
+**Found while driving, not fixed here:** the room never says `BELEN X
+installed.` on an install whose room was already saved. `Room.tsx` appends
+the notice, then restores the saved room over it. Confirmed with a planted
+note and an empty saved room: the note is consumed and nothing appears — the
+"done" line in AGENTS.md step 7 cannot be observed today, on either
+platform. The fix is to append after the restore.

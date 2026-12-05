@@ -26,18 +26,18 @@ macOS (Apple Silicon):
 
 ```bash
 pnpm install
-pnpm tauri build --no-bundle
+pnpm tauri build --bundles app     # --no-bundle for the bare executable alone
 ```
 
-Then run `src-tauri/target/release/belen`. A downloaded release `BELEN` is
-unsigned — first put it in a writable folder (`~/Apps/BELEN/`, **not**
-`/Applications`: `data/` cannot be created there), then:
+Then open `src-tauri/target/release/bundle/macos/BELEN.app`.
 
-```bash
-chmod +x BELEN
-xattr -d com.apple.quarantine BELEN   # only if a browser downloaded it
-./BELEN
-```
+A downloaded release is unsigned. Unzip `BELEN.app.zip` and put `BELEN.app`
+in a writable folder (`~/Apps/`) — or in `/Applications`, where `data/`
+cannot sit beside it and goes to `~/Library/Application Support/BELEN`
+instead. macOS stops the first launch: after trying to open it once,
+**System Settings → Privacy & Security → Open Anyway** (macOS 14 and
+earlier: right-click `BELEN.app` → **Open**). An install with a bare `BELEN`
+keeps its `data/` by dropping `BELEN.app` into the same folder.
 
 After an update, macOS may ask for Keychain access ("BELEN wants to use your
 confidential information…") — choose **Always Allow**, or saved keys cannot
@@ -58,6 +58,7 @@ be read.
 | `scripts/build.ps1` | Debug build (VsDevCmd + machine overrides) |
 | `scripts/build.ps1 -Release` | Release build with LTO |
 | `scripts/build.ps1 -TauriBuild` | Portable build, no installer |
+| `pnpm tauri build --bundles app` | The Mac app: `BELEN.app`, with the bare executable beside it |
 | `scripts/build.ps1 -Test` | Rust unit tests (DPAPI, updater) |
 | `pnpm release init` | Create the update signing keypair (once) |
 | `pnpm release sign <BELEN.exe>` | Hash + sign the exe, write `latest.json` |
@@ -74,7 +75,7 @@ Webview (WebView2 / WKWebView)
 Rust core
 ├── Tauri commands + channels
 ├── key store        → DPAPI on Windows (data/keys/*.dpapi), login Keychain on macOS
-├── data root        → data/ beside the executable
+├── data root        → data/ beside the executable (beside BELEN.app on macOS)
 ├── updater          → signed manifest check, exe swap, restart handoff
 └── perf snapshot    → working set, exe size, boot time
 ```
@@ -107,17 +108,18 @@ instance → first window) **72 ms** against the 150 ms gate.
 ## Portable
 
 Copy `%USERPROFILE%\.belen-target\release\belen.exe` to any folder as `BELEN.exe`.
-Data (`config.json`, `belen.db`, `keys/`, `exports/`) is created in `data/` beside it.
+Data (`config.json`, `belen.db`, `keys/`, `exports/`) is created in `data/` beside it — on macOS beside `BELEN.app`, or in `~/Library/Application Support/BELEN` when the app sits in `/Applications`.
 No installer, no admin rights, no registry. The portable folder measures **9.8 MB**
 with the perf report included.
 
 ## Updates
 
-The portable exe updates itself in place. Settings → About (or the `Ctrl+K`
-palette, `⌘K` on Mac) checks a signed manifest (`latest.json` on Windows,
-`latest-macos.json` on macOS) on the GitHub releases, and after
-confirmation downloads, hash-verifies and swaps the binary, then restarts through a
-`--wait-pid` handoff so the single-instance lock never rejects the new process.
+The app updates itself in place. Settings → About (or the `Ctrl+K` palette,
+`⌘K` on Mac) checks a signed manifest (`latest.json` on Windows,
+`latest-macos.json` on macOS) on the GitHub releases, and after confirmation
+downloads, hash-verifies and swaps the executable — the one inside
+`BELEN.app` on macOS — then restarts through a `--wait-pid` handoff so the
+single-instance lock never rejects the new process.
 `data/` is untouched; debug builds refuse to update. The Ed25519 public key lives
 at `src-tauri/update.pubkey`; the matching private key stays outside the repo
 (`~/.belen/update-private.pem`, override with `BELEN_UPDATE_KEY`) — losing it

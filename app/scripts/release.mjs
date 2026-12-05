@@ -3,7 +3,7 @@
 //
 //   pnpm release init                    create the signing keypair (once)
 //   pnpm release sign <BELEN.exe>        hash + sign, write latest.json
-//   pnpm release publish <exe> [json]    upload both to the GitHub release
+//   pnpm release publish <exe> [json] [assets…]  upload them all to the GitHub release
 //
 // --platform=<windows|macos> (default windows) switches the asset and
 // manifest names — BELEN.exe/latest.json vs BELEN/latest-macos.json. The
@@ -25,7 +25,7 @@ import {
 import { execFileSync } from 'node:child_process'
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
-import { dirname, join, resolve } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const REPO = 'mrlfarano/belen'
@@ -46,7 +46,7 @@ const usage = () => {
   console.error(`usage:
   pnpm release init                 create the signing keypair (refuses to overwrite)
   pnpm release sign <BELEN.exe>     write the manifest (--platform= --out= --notes= --url=)
-  pnpm release publish <exe> [json] upload the asset + manifest via gh`)
+  pnpm release publish <exe> [json] [assets…] upload the asset, the manifest and the rest via gh`)
   process.exit(1)
 }
 
@@ -183,6 +183,13 @@ const publish = () => {
   const manifestPath = pos[1] ? resolve(pos[1]) : join(process.cwd(), platform.manifest)
   if (!existsSync(exe)) fail(`no such file: ${exe}`)
   if (!existsSync(manifestPath)) fail(`no such file: ${manifestPath}`)
+  // Anything else — on macOS `BELEN.app.zip`, the bundle a first install
+  // needs — is uploaded too, under its own name.
+  const assets = pos.slice(2).map((path) => {
+    const file = resolve(path)
+    if (!existsSync(file)) fail(`no such file: ${file}`)
+    return file
+  })
 
   const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'))
   const tag = `v${manifest.version}`
@@ -194,6 +201,8 @@ const publish = () => {
   const stagedManifest = join(stage, platform.manifest)
   copyFileSync(exe, stagedExe)
   copyFileSync(manifestPath, stagedManifest)
+  const stagedAssets = assets.map((file) => join(stage, basename(file)))
+  assets.forEach((file, i) => copyFileSync(file, stagedAssets[i]))
 
   const gh = (args) => execFileSync('gh', args, { stdio: 'inherit' })
 
@@ -206,7 +215,7 @@ const publish = () => {
     }
 
     if (exists) {
-      gh(['release', 'upload', tag, '--repo', REPO, '--clobber', stagedExe, stagedManifest])
+      gh(['release', 'upload', tag, '--repo', REPO, '--clobber', stagedExe, stagedManifest, ...stagedAssets])
       console.log(`uploaded assets to the existing release ${tag}`)
     } else {
       gh([
@@ -221,6 +230,7 @@ const publish = () => {
         manifest.notes || `BELEN ${manifest.version}`,
         stagedExe,
         stagedManifest,
+        ...stagedAssets,
       ])
       console.log(`created release ${tag}`)
     }

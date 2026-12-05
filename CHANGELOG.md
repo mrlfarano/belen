@@ -5,6 +5,23 @@ All notable changes to BELEN are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.9.0] — 2026-12-04
+
+### Added
+
+- **A real Mac app.** The macOS release now carries `BELEN.app.zip`: unzip
+  it, put `BELEN.app` where you like, double-click. The serif B sits in the
+  Dock, in Finder, in Spotlight and in Cmd-Tab — it had no icon because the
+  Mac build was a bare executable, which has nowhere to keep one — and
+  nothing opens through Terminal or asks for `chmod` any more. Your room
+  stays where it was: `data/` sits beside the app as before, so an install
+  with a bare `BELEN` keeps everything by dropping `BELEN.app` into the same
+  folder; an app in `/Applications`, where that is not allowed, keeps its
+  data in `~/Library/Application Support/BELEN`. The app needs macOS 11.
+- **Updates work the same inside the app.** An update still swaps one file —
+  the executable inside the bundle — and the version Finder shows follows
+  it. An install on the bare `BELEN` updates exactly as it did.
+
 ## [0.8.0] — 2026-12-04
 
 ### Added

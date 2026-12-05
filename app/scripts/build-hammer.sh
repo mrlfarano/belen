@@ -11,11 +11,13 @@
 #
 # It builds the checkout the script lives in, wherever that is (the dev
 # checkout, or the runner's own), runs the frontend gates and the Rust tests,
-# and leaves the binaries in ~/builds/belen/: `BELEN` (Apple Silicon, macOS
-# 11+) and `BELEN.exe` (Windows x64). The last line it prints is
-# `HAMMER_BUILD_OK`.
+# and leaves in ~/builds/belen/: `BELEN` (Apple Silicon, macOS 11+ — the
+# update payload), `BELEN.app.zip` (the same executable as a real Mac app,
+# for a first install) and `BELEN.exe` (Windows x64). The last line it prints
+# is `HAMMER_BUILD_OK`.
 #
-# macOS follows what the hosted workflow used to do, step for step. Windows is
+# macOS is `pnpm tauri build --bundles app`: cargo writes the bare executable,
+# Tauri wraps a copy in BELEN.app, and the zip is that bundle. Windows is
 # cross-compiled: `pnpm tauri build --no-bundle --target x86_64-pc-windows-msvc`
 # would call
 #     cargo build --bins --features tauri/custom-protocol --release --target …
@@ -65,10 +67,14 @@ if [ "$want" = all ] || [ "$want" = macos ]; then
     exit "$rc"
   fi
   print -r -- "$out" | grep -E "test result: ok\. [0-9]+ passed"
-  echo "== macOS: pnpm tauri build --no-bundle"
-  pnpm tauri build --no-bundle 2>&1 | tail -3
-  cp "$target/release/belen" ~/builds/belen/BELEN
+  echo "== macOS: pnpm tauri build --bundles app"
+  pnpm tauri build --bundles app 2>&1 | tail -4
+  # Updates swap one executable, so the bare binary is the update payload;
+  # a first install needs the whole bundle, zipped.
+  app=$target/release/bundle/macos/BELEN.app
+  cp "$app/Contents/MacOS/belen" ~/builds/belen/BELEN
   chmod +x ~/builds/belen/BELEN
+  ditto -c -k --keepParent "$app" ~/builds/belen/BELEN.app.zip
 fi
 
 if [ "$want" = all ] || [ "$want" = windows ]; then
@@ -98,7 +104,7 @@ fi
 # pnpm rewrites the lockfile on this machine; that is not a change to keep.
 git -C "$repo" checkout -- app/pnpm-lock.yaml 2>/dev/null || true
 echo "== ~/builds/belen"
-ls -l ~/builds/belen/BELEN ~/builds/belen/BELEN.exe 2>/dev/null
-shasum -a 256 ~/builds/belen/BELEN ~/builds/belen/BELEN.exe 2>/dev/null
+ls -l ~/builds/belen/BELEN ~/builds/belen/BELEN.app.zip ~/builds/belen/BELEN.exe 2>/dev/null
+shasum -a 256 ~/builds/belen/BELEN ~/builds/belen/BELEN.app.zip ~/builds/belen/BELEN.exe 2>/dev/null
 echo "BELEN $(node -p "require('./src-tauri/tauri.conf.json').version") built on $(hostname -s)."
 echo "HAMMER_BUILD_OK"
