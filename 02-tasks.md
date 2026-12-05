@@ -516,3 +516,76 @@ note). The notice is now appended after the restore and saved with the room.
 | `Esc` that dismisses a layer no longer stops the answer | `Room.tsx` | Driven in a rehearsal build, keys delivered to that process alone, a demo reply streaming: `⌘K` → `Esc` at 0.85 s, `⌘F` → `Esc`, Settings → `Esc` — all three replies saved complete (418 of 418 characters); a bare `Esc` still stops the stream (116) |
 | The claim itself | `Room.tsx` | Counted with a temporary log: with `preventDefault()`, three presses logged 3; without it, three presses logged 143 |
 | `BELEN X installed.` after an update | `Room.tsx` | A saved two-block room with a planted 9.9.9 note opened with the notice as its last line, and the room saved with three blocks |
+
+## The Cordis spine, made real (2026-12-05)
+
+Plan only — no code yet. The spec says "all three are Cordis plugins
+underneath" (§7) and the README says "Cordis-spined plugin runtime". An audit
+on 2026-12-05 found the spine with almost nothing attached:
+
+- `kernel = new Context()` (`skills/runtime.ts:8`) carries two services
+  built directly on the root — `new SkillsService(kernel)`,
+  `new AtmosphereService(kernel)` (`atmosphere/runtime.ts:11`) — and three
+  `ctx.plugin()` sites outside tests. One effect is real
+  (`atmosphere/service.ts:112`, the `data-atmosphere` attribute). Two are
+  empty: `skills/service.ts:89` counts disposals, and `skills/agent.ts:47`
+  is a comment beside a cancel flag and a manual `clearTimeout`.
+- Two `emit('atmosphere/changed')` (`atmosphere/service.ts:98,123`) and no
+  listener. No `inject`, no `fiber.update()` anywhere.
+- `kernel/index.ts` (`KernelService`, `bootKernel`) is imported by its own
+  test only.
+- Everything that should be a registration is still `const`: `PROVIDERS`
+  (9), the four tool arrays (8 tools), `COMMANDS` (11) and the `switch`
+  that runs them (`Room.tsx:720`), `ATMOSPHERES` (3), `CATALOG` (7), the
+  BUI block union. The one `kind: 'plugin'` manifest's `handler`
+  (`skills/catalog.ts:78`) is read by nothing.
+
+**Done when** — success criterion 4, made general: every install, switch and
+cancel is a `kernel.plugin()` mount or a `fiber.dispose()`, and each fiber
+owns a real effect; after a dispose, none of its listeners or timers remain.
+No empty effects, every emitted event has a listener, every `const` registry
+is fed by registrations. Behavior stays identical throughout, so each task's
+gate is `pnpm --dir app typecheck` clean and `pnpm --dir app test` green with
+the tests named below unchanged.
+
+**Rules for every task**
+
+- Reach a service through a plugin's own `ctx` (`ctx.tools`), never by
+  importing the instance, as `skills/runtime.ts` exports today. A
+  registration made through an imported instance, or `kernel.on()` called
+  from a component, lands on the root fiber, which is never disposed; from a
+  component, dispose by hand in `onCleanup`.
+- Resolve a service once per activation. Every `ctx.<service>` read is a
+  Proxy trap that allocates, so none on the per-keystroke or per-token path.
+- A plugin whose `inject` names a service nobody provides stays `PENDING`
+  and never errors. C10 gives that a face.
+- Manifests stay data and code stays built-in (discovery Q8; spec §10 rules
+  out third-party code). With `csp: null` and the Tauri bridge, code loaded
+  from `data/` could call `tool_exec` or `key_get` itself.
+- Rust is untouched, and `Policy::needs_approval` (`tools.rs`) stays the
+  backstop: the webview decides whether to ask in the room, Rust still
+  refuses an ungated call.
+- Not Cordis: the block store, token batcher, scroll model, find index and
+  composer. Each has one owner and no install or swap semantics.
+
+| ID | Task | Output | Verification |
+|---|---|---|---|
+| C1 | `ToolsService`: `register(def)` as an effect of the calling fiber; `schemasFor(switches, kind)`; `willAsk(name)` as a `tools/will-ask` waterfall whose default is not to ask | `providers/tools/service.ts` | Vitest: a registered tool is in `schemasFor` and gone once its fiber is disposed |
+| C2 | The four tool arrays (`providers/tools.ts:37,88,115,147`) become four plugins; `tools.ts` keeps the schemas, the argument validators and `describeCall` | `providers/tools.ts`, `providers/tools/plugins.ts` | `providers/tools.test.ts` unchanged and green; `TOOL_NAMES` derived from the registry |
+| C3 | "Ask before" is one policy plugin: today's class rule (`approvalClass`, `needsApproval`) with the `askBefore` setting as its config; `createToolSession` asks `willAsk` | `providers/toolLoop.ts`, `Room.tsx:373,399,441` | `providers/toolLoop.test.ts` unchanged and green; with the policy plugin disposed no call asks, and mounted it asks for exactly the calls `needsApproval` gates today |
+| C4 | The Room reads the tool list from `ctx.tools`. `kernel/index.ts` becomes the boot: it creates the root `Context` and mounts every service with `kernel.plugin(...)`; `skills/runtime.ts` and `atmosphere/runtime.ts` stop exporting instances; the uptime-only `KernelService` goes (nothing reads it) | `kernel/index.ts`, `Room.tsx` | `kernel/kernel.test.ts` re-pointed; typecheck clean with no service instance exported from `skills/runtime.ts` or `atmosphere/runtime.ts` |
+| C5 | An installed skill's fiber registers its prompt section; `systemPrompt()` (`Room.tsx:333`) composes the sections instead of reading `installed()` | `skills/service.ts`, `Room.tsx` | The criterion-4 test in `skills/service.test.ts`: install two skills, both sections present; uninstall one, its section and fiber are gone and the other's is kept |
+| C6 | `handler` resolves to a built-in plugin factory; `export-markdown` contributes its palette command itself | `skills/types.ts`, `skills/catalog.ts`, `skills/service.ts` | Uninstalling Markdown export removes **Export room as Markdown** from the palette; installing it brings the command back |
+| C7 | A sub-agent's run owns its effects: the budget timer and the stream cancel sit inside `ctx.effect`, and `cancel()` is `fiber.dispose()` | `skills/agent.ts` | `skills/agent.test.ts`: cancel, the token budget and the time budget each close the run exactly once and leave no budget timer pending |
+| C8 | `CommandsService`: `register({ id, label, hint, run })`; the palette renders registrations; the `switch` at `Room.tsx:720` goes | `command/CommandPalette.tsx`, `Room.tsx` | The palette lists exactly today's 11 commands; a disposed registrant's command disappears |
+| C9 | `BuiService`: `register(type, schema, render)`; the block union (`bui/schema.ts:112`) is composed from registrations; the "Allowed types" sentence in the BUI rule (`skills/catalog.ts:3`) is derived from the registry | `bui/schema.ts`, `bui/Renderer.tsx`, `skills/catalog.ts` | `bui/schema.test.ts` and `bui/partial.test.ts` unchanged and green; an unknown type still degrades to text |
+| C10 | A boot check over `kernel.registry` for `PENDING` fibers, reported as a `system` block in the room | `kernel/index.ts`, `Room.tsx` | A test plugin with an unsatisfiable `inject` is reported by name at boot |
+| C11 | Atmospheres as plugins (label, tone, mode) registering into the service; `atmosphere/changed` gets its listeners, and the Room's six `currentName()` reads (`Room.tsx:269,271,283,364,383,751`) become one subscription | `atmosphere/registry.ts`, `atmosphere/service.ts`, `Room.tsx` | `atmosphere/service.test.ts` and `atmosphere/registry.test.ts` unchanged and green; `atmosphere/changed` has a listener while the room is mounted |
+| C12 | `PROVIDERS` as registrations into a `providers` service; Settings reads the registry | `providers/registry.ts`, `Settings.tsx:92,134,626` | Settings lists the same nine; the wire adapters stay in Rust (`provider.rs`) |
+| C13 | A `host` service wrapping the `invoke` calls (30 Tauri commands; 34 call sites in seven modules, the perf suite and the probe aside), with a `host/call` bail hook where a capability is checked; plugins declare `inject: ['host']` | `host/`, every `invoke` call site | One fake `host` plugin stands in for Tauri in Vitest; a call a manifest holds no grant for is refused at `host/call` before it reaches `invoke`, where today a capability is checked only at install (`SkillsService.missing`) |
+| C14 | Docs: the README's "Cordis-spined plugin runtime" bullet, the CHANGELOG `Changed` entries, and spec §6's `Volatile<T>` wording (a type-only re-export in 4.1.0; the runtime is `fiber.update()` plus `effectiveConfig`) | `README.md`, `CHANGELOG.md`, `01-spec.md` | Every claim matches a verification above |
+
+**Order:** C1–C4 is one change (tools), C5–C7 the second (skills and
+sub-agents), C8–C11 the third (the surface), C12–C13 the last. Each lands as
+its own commit behind both gates. No task changes what the room does, so
+nothing is released, and no version is bumped, until said so.
