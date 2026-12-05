@@ -142,9 +142,13 @@ only):
 | MAYA | `powershell -ExecutionPolicy Bypass -File scripts\build.ps1 -Test` | The Windows-only tests (DPAPI, the PowerShell command path) |
 
 **Building the binaries — on HAMMER, always.** A push to `main` runs
-`app/scripts/build-hammer.sh` on HAMMER's runner; by hand:
+`app/scripts/build-hammer.sh` on HAMMER's runner; by hand — in a clone of
+your own: besides the runner's working copy under `~/actions-runner/_work`,
+which the runner resets on every job, HAMMER keeps none. Clone one first,
+once:
 
 ```bash
+ssh la@hammer 'git clone https://github.com/mrlfarano/belen ~/dev/belen'
 ssh la@hammer 'zsh -lc "cd ~/dev/belen && git pull --ff-only && zsh app/scripts/build-hammer.sh"'
 ```
 
@@ -437,8 +441,10 @@ Commit subjects are sentences, with no conventional-commit prefixes.
   that folder is not writable. It holds `config.json`, `belen.db`, `keys/`
   and `exports/`. macOS ships two shapes from one build: `BELEN`, the update
   payload, and `BELEN.app.zip`, a first install.
-- **HAMMER**: the dev checkout is `~/dev/belen`, the runner `~/actions-runner`,
-  every build lands in `~/builds/belen/`. Every pnpm run there rewrites
+- **HAMMER**: the runner is `~/actions-runner`, and its working copy
+  `~/actions-runner/_work/belen/belen` is the only checkout there
+  (`~/dev/belen` is what the by-hand clone above creates); every build lands in
+  `~/builds/belen/`. Every pnpm run there rewrites
   `app/pnpm-lock.yaml` (`build-hammer.sh` restores it; after any other pnpm
   run, `git checkout -- app/pnpm-lock.yaml`) and the build installs with
   `--frozen-lockfile`, so a dependency change ships with a regenerated lock.

@@ -620,7 +620,7 @@ fn read(root_str: &str, args: &serde_json::Value, call_id: &str) -> ToolOutcome 
     }
 
     let max_bytes = args["maxBytes"].as_u64().unwrap_or(MAX_READ_BYTES).clamp(1, MAX_READ_BYTES);
-    let mut file = match std::fs::File::open(&canonical) {
+    let file = match std::fs::File::open(&canonical) {
         Ok(f) => f,
         Err(e) => return failed(call_id, &format!("cannot open: {e}")),
     };

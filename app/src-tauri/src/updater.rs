@@ -56,8 +56,6 @@ const PUBLIC_KEY_HEX: &str = include_str!("../update.pubkey");
 #[serde(rename_all = "camelCase")]
 pub struct Manifest {
     pub version: String,
-    #[serde(default)]
-    pub pub_date: Option<String>,
     pub url: String,
     pub sha256: String,
     #[serde(default)]
@@ -736,5 +734,24 @@ mod tests {
         let mode = fs::metadata(&downloaded).unwrap().permissions().mode();
         assert_eq!(mode & 0o777, 0o755, "downloaded file must gain the exe mode");
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// The feed carries a `pubDate` the app never reads; it must still parse.
+    #[test]
+    fn manifest_reads_the_feed_as_published() {
+        let feed = r#"{
+            "version": "0.10.0",
+            "pubDate": "2026-12-05T17:26:55.545Z",
+            "url": "https://github.com/mrlfarano/belen/releases/download/v0.10.0/BELEN.exe",
+            "sha256": "cd930029a8cca9fb7f0ced36942dc13075f2fce7deec20d2afc9c2e16d991015",
+            "notes": "one line for the update dialog",
+            "signature": "c2lnbmF0dXJl"
+        }"#;
+
+        let m: Manifest = serde_json::from_str(feed).expect("the feed as published parses");
+
+        assert_eq!(m.version, "0.10.0");
+        assert_eq!(m.sha256, "cd930029a8cca9fb7f0ced36942dc13075f2fce7deec20d2afc9c2e16d991015");
+        assert_eq!(m.notes.as_deref(), Some("one line for the update dialog"));
     }
 }
