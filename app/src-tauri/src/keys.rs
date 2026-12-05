@@ -35,6 +35,40 @@ pub fn data_root() -> Result<PathBuf, String> {
     resolve_data_root(&exe, crate::tools::home_dir())
 }
 
+/// Tests share one process and `BELEN_DATA_DIR` is one variable, so the tests
+/// that point it somewhere take turns. The guard holds the turn and puts the
+/// variable back when it drops — drop it before removing the folder, or a
+/// reader that still sees the variable puts the folder back.
+#[cfg(test)]
+pub(crate) fn use_data_dir(dir: &Path) -> DataDirGuard {
+    static TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let turn = TURN.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let previous = std::env::var_os("BELEN_DATA_DIR");
+    // SAFETY: every writer of the variable in the test process holds `TURN`.
+    unsafe { std::env::set_var("BELEN_DATA_DIR", dir) };
+    DataDirGuard { _turn: turn, previous }
+}
+
+/// A test's turn with `BELEN_DATA_DIR`, held until the test ends.
+#[cfg(test)]
+pub(crate) struct DataDirGuard {
+    _turn: std::sync::MutexGuard<'static, ()>,
+    previous: Option<std::ffi::OsString>,
+}
+
+#[cfg(test)]
+impl Drop for DataDirGuard {
+    fn drop(&mut self) {
+        // SAFETY: the turn is held until this guard's fields drop, after this.
+        unsafe {
+            match &self.previous {
+                Some(previous) => std::env::set_var("BELEN_DATA_DIR", previous),
+                None => std::env::remove_var("BELEN_DATA_DIR"),
+            }
+        }
+    }
+}
+
 /// The `data/` rule above, for an executable and a home folder the caller
 /// names — so a test can pose as an app in a folder that cannot be written.
 fn resolve_data_root(exe: &Path, home: Option<PathBuf>) -> Result<PathBuf, String> {
@@ -274,12 +308,13 @@ mod tests {
     #[test]
     fn dpapi_roundtrip() {
         let dir = std::env::temp_dir().join("belen-keytest");
-        unsafe { std::env::set_var("BELEN_DATA_DIR", &dir) };
+        let _data_dir = use_data_dir(&dir);
 
         set("test.key", b"sk-secret-123").expect("protect + write");
         let got = get("test.key").expect("read + unprotect").expect("value");
 
         assert_eq!(got, b"sk-secret-123");
+        drop(_data_dir);
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -349,10 +384,11 @@ mod tests {
     #[test]
     fn missing_key_is_none() {
         let dir = std::env::temp_dir().join("belen-keytest-missing");
-        unsafe { std::env::set_var("BELEN_DATA_DIR", &dir) };
+        let _data_dir = use_data_dir(&dir);
 
         let got = get("absent.key").expect("read");
         assert!(got.is_none());
+        drop(_data_dir);
         let _ = fs::remove_dir_all(&dir);
     }
 }

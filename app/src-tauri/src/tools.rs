@@ -1016,13 +1016,11 @@ mod tests {
         }
 
         let abs = std::env::temp_dir().join("belen-outside.txt");
-        let out = dispatch(
-            &root,
-            "workspace_read",
-            "c",
-            &format!("{{\"path\":\"{}\"}}", abs.display()),
-        );
+        // As JSON: a Windows path carries backslashes a format! would leave unescaped.
+        let args = serde_json::json!({ "path": abs.display().to_string() }).to_string();
+        let out = dispatch(&root, "workspace_read", "c", &args);
         assert!(out.denied, "absolute path must be denied");
+        let _ = fs::remove_file(&abs);
         let _ = fs::remove_dir_all(&ws);
     }
 
@@ -1060,7 +1058,7 @@ mod tests {
     fn belen_data_directory_is_denied() {
         let data = std::env::temp_dir().join(format!("belen-tools-data-{}", std::process::id()));
         let _ = fs::remove_dir_all(&data);
-        unsafe { std::env::set_var("BELEN_DATA_DIR", &data) };
+        let _data_dir = crate::keys::use_data_dir(&data);
         let ws = data.join("work");
         fs::create_dir_all(&ws).unwrap();
         fs::write(ws.join("a.txt"), "x").unwrap();
@@ -1073,6 +1071,7 @@ mod tests {
         let out = dispatch(&root, "workspace_read", "c", "{\"path\":\"../config.json\"}");
         assert!(out.denied);
 
+        drop(_data_dir);
         let _ = fs::remove_dir_all(&data);
     }
 
@@ -1661,7 +1660,8 @@ mod tests {
         }
         assert_eq!(fs::read_to_string(ws.join(".env")).unwrap(), "SECRET=1");
 
-        let absolute = format!(r#"{{"path":"{}","content":"x"}}"#, outside.display());
+        // As JSON: a Windows path carries backslashes a format! would leave unescaped.
+        let absolute = serde_json::json!({ "path": outside.display().to_string(), "content": "x" }).to_string();
         let out = call(&on, &root, "workspace_write", &absolute, true).await;
         assert!(out.denied && out.content.contains("absolute"), "{}", out.content);
 

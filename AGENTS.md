@@ -468,8 +468,12 @@ Commit subjects are sentences, with no conventional-commit prefixes.
   `belen-<tag>-<pid>`). `web::tests::live_search_reads_the_real_results_page`
   is `#[ignore]` because it asks the real search engine:
   `cargo test --manifest-path app/src-tauri/Cargo.toml -- --ignored live_search`.
-  Some tests set `BELEN_DATA_DIR` with `set_var` and never restore it, while
-  tests run in parallel threads. In a macOS desktop session
+  Tests run in parallel threads and `BELEN_DATA_DIR` is one variable per
+  process: a test that needs it takes a turn with
+  `let _data_dir = crate::keys::use_data_dir(&dir);` (never `set_var` by
+  hand) and drops the guard before removing the folder. Build JSON arguments
+  with `serde_json::json!`, not `format!`: a Windows path's backslashes would
+  arrive unescaped. In a macOS desktop session
   `keychain_names_normalize` overwrites and then deletes the real
   `provider-zai-oauth` Keychain item: run the Keychain tests only in a
   desktop session, and only when touching `keys.rs`.

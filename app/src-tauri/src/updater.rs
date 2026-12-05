@@ -614,12 +614,13 @@ mod tests {
     fn applied_note_roundtrip() {
         let dir = std::env::temp_dir().join("belen-update-note-test");
         let _ = fs::remove_dir_all(&dir);
-        unsafe { std::env::set_var("BELEN_DATA_DIR", &dir) };
+        let _data_dir = crate::keys::use_data_dir(&dir);
 
         assert!(take_applied_note().is_none());
         write_applied_note("0.2.0");
         assert_eq!(take_applied_note(), Some("0.2.0".to_string()));
         assert!(take_applied_note().is_none(), "marker consumed once");
+        drop(_data_dir);
         let _ = fs::remove_dir_all(&dir);
     }
 
