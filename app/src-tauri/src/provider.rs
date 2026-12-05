@@ -330,11 +330,28 @@ fn base(spec: &ProviderSpec) -> String {
     spec.base_url.trim_end_matches('/').to_string()
 }
 
+/// Ollama's own root: its API lives there and its OpenAI-compatible one
+/// under `/v1`.
+fn ollama_root(spec: &ProviderSpec) -> String {
+    base(spec).trim_end_matches("/v1").to_string()
+}
+
+/// Where the OpenAI-compatible API of a spec lives. The Ollama preset names
+/// the root, and its chat endpoint is one level down: asked at the root, every
+/// send from the preset answered 404 while Discover still found the models.
+fn openai_base(spec: &ProviderSpec) -> String {
+    if spec.kind == "ollama" {
+        format!("{}/v1", ollama_root(spec))
+    } else {
+        base(spec)
+    }
+}
+
 pub async fn discover(spec: ProviderSpec) -> Result<Vec<ModelInfo>, String> {
     let url = match spec.kind.as_str() {
         "anthropic" => format!("{}/v1/models?limit=100", base(&spec)),
         "google" => format!("{}/models?pageSize=100", base(&spec)),
-        "ollama" => format!("{}/api/tags", base(&spec)),
+        "ollama" => format!("{}/api/tags", ollama_root(&spec)),
         _ => format!("{}/models", base(&spec)),
     };
 
@@ -420,7 +437,7 @@ async fn test_openai(
     model: &str,
     messages: &[ChatMessage],
 ) -> Result<String, String> {
-    let url = format!("{}/chat/completions", base(spec));
+    let url = format!("{}/chat/completions", openai_base(spec));
     let body = serde_json::json!({
         "model": model,
         "messages": messages,
@@ -882,7 +899,7 @@ async fn stream_openai(
     cancel: Arc<CancelSignal>,
     on_event: Channel<StreamEvent>,
 ) -> Result<(), String> {
-    let url = format!("{}/chat/completions", base(&spec));
+    let url = format!("{}/chat/completions", openai_base(&spec));
     let history = openai_history(&system, &messages);
     let body = openai_body(&spec, &model, history, &tools);
 
@@ -1475,5 +1492,22 @@ mod tests {
         // Remembering the same id twice does not evict a neighbour.
         cancelled.remember("stream-599");
         assert!(cancelled.contains(&format!("stream-{}", 600 - CANCELLED_MEMORY)));
+    }
+
+    /// The Ollama preset names the root; its OpenAI API is one level down.
+    #[test]
+    fn ollama_opens_its_openai_api_under_v1() {
+        let mut spec = mode_spec("ollama", None);
+        spec.base_url = "http://localhost:11434".into();
+        assert_eq!(ollama_root(&spec), "http://localhost:11434");
+        assert_eq!(openai_base(&spec), "http://localhost:11434/v1");
+
+        // A base that already ends in /v1, slash or no slash, comes to the same.
+        spec.base_url = "http://localhost:11434/v1/".into();
+        assert_eq!(ollama_root(&spec), "http://localhost:11434");
+        assert_eq!(openai_base(&spec), "http://localhost:11434/v1");
+
+        // Every other kind is used as given.
+        assert_eq!(openai_base(&mode_spec("lmstudio", None)), "https://api.example.com");
     }
 }

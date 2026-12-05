@@ -41,6 +41,9 @@ All notable changes to BELEN are documented here. The format follows
   server the next message waited for it. Stop and both budgets now abort the
   request, and a sub-agent whose request fails says so instead of sitting at
   "running".
+- **The Ollama preset can chat.** Its endpoint names the root, where Ollama
+  keeps its own API; the chat endpoint is one level down, under `/v1`. Every
+  send from the preset answered 404 while Discover still found the models.
 
 ## [0.9.1] — 2026-12-04
 

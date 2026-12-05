@@ -374,7 +374,9 @@ Commit subjects are sentences, with no conventional-commit prefixes.
   (`ENV_DEFAULTS`), `providers/tools.ts` (`TOOL_KINDS` when it streams tool
   calls). A new wire dialect also needs `ProviderKind` in
   `providers/types.ts` and the `stream` match, `discover`, `test`,
-  `apply_auth` and history mappers in `src-tauri/src/provider.rs`.
+  `apply_auth` and history mappers in `src-tauri/src/provider.rs`. The Ollama
+  preset names the server's root: `ollama_root` and `openai_base` there
+  decide where each kind's API lives.
 - Add a palette command: `command/CommandPalette.tsx` (`CommandId`,
   `COMMANDS`) and `handleCommand` in `Room.tsx`.
 - Add an atmosphere: `atmosphere/registry.ts`, `styles/atmosphere.css` (a
