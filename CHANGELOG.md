@@ -5,6 +5,29 @@ All notable changes to BELEN are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.8.0] — 2026-12-04
+
+### Added
+
+- **Find what was said in the room.** `Ctrl+F` (`⌘F` on Mac) opens a find
+  pane above the transcript — `⌘K` → "Find in this room" gets there too. The
+  room has kept a full-text index of herself since her first builds and
+  nothing ever asked it a question; now it answers as you type, with your
+  messages, her answers and what a sub-agent reported back, each one a place
+  to go: `↓` / `Enter` and `↑` step through the matches, the transcript lands
+  on that block and tints it, and `Esc` hands back to the composer without
+  moving the reader. Words match whole and by prefix (`trip` finds `trips`),
+  and the matches come in the order they were said. Tool results and table
+  cells are not indexed: they are somebody else's words.
+
+### Fixed
+
+- **`room_search` answers for the room that asked.** The command searched
+  every room ever saved in the database, so on an install that had run the
+  probe, ten thousand rows of `lorem ipsum` from the probe's own room could
+  take every one of the twenty places before the room's matches. The search
+  is scoped to its room, takes the caller's limit, and the probe checks it.
+
 ## [0.7.1] — 2026-11-29
 
 ### Fixed

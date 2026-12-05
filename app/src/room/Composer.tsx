@@ -4,7 +4,11 @@ import { createSignal } from 'solid-js'
 // platform: Cmd on macOS, Ctrl everywhere else.
 const isMac = /Mac/i.test(navigator.platform)
 
-export default function Composer(props: { onSend: (text: string) => void }) {
+export default function Composer(props: {
+  onSend: (text: string) => void
+  /** Hands over the textarea once it exists: the room returns focus to it. */
+  ref?: (el: HTMLTextAreaElement) => void
+}) {
   let el: HTMLTextAreaElement | undefined
   const [composing, setComposing] = createSignal(false)
   const [dragging, setDragging] = createSignal(false)
@@ -41,7 +45,10 @@ export default function Composer(props: { onSend: (text: string) => void }) {
     >
       <span class="caret" aria-hidden="true" />
       <textarea
-        ref={el}
+        ref={(node) => {
+          el = node
+          props.ref?.(node)
+        }}
         class="composer-input"
         rows={1}
         autofocus

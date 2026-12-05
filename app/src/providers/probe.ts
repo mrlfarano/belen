@@ -2,6 +2,7 @@ import { invoke } from '@tauri-apps/api/core'
 import { discover, providerKey, testProvider, streamChat } from './client'
 import { resolveSpec } from './auth'
 import { createRoomStore } from '../room/store'
+import type { SearchHit } from '../room/find'
 import type { ModelInfo, ProviderSpec, StreamEvent } from './types'
 
 export async function runProbe() {
@@ -245,8 +246,10 @@ async function probeDb() {
 
   await invoke('room_save', { roomId, json })
   const loaded = await invoke<string | null>('room_load', { roomId })
-  const hits = await invoke<Array<{ id: string; snippet: string }>>('room_search', {
+  const hits = await invoke<SearchHit[]>('room_search', {
     query: 'database',
+    roomId,
+    limit: 21,
   })
   const exportPath = await invoke<string>('export_file', {
     name: 'probe-export.md',
@@ -280,10 +283,19 @@ async function probeDb() {
   const saveMs = performance.now() - saveStart
 
   const searchStart = performance.now()
-  const bigHits = await invoke<Array<{ id: string; snippet: string }>>('room_search', {
+  const bigHits = await invoke<SearchHit[]>('room_search', {
     query: 'lorem',
+    roomId: 'probe-big',
+    limit: 21,
   })
   const searchMs = performance.now() - searchStart
+  // The big room holds the same block ids and 10 000 rows with `lorem` in
+  // them: asked for this room, the index must answer with this room's rows.
+  const foreignHits = await invoke<SearchHit[]>('room_search', {
+    query: 'lorem',
+    roomId,
+    limit: 21,
+  })
 
   const loadedBig = await invoke<string | null>('room_load', { roomId: 'probe-big' })
   const bigRoundTrip = loadedBig === bigJson
@@ -293,6 +305,7 @@ async function probeDb() {
     roundTrip,
     hits: hits.length,
     firstHit: hits[0]?.id ?? null,
+    scoped: hits.length === 1 && hits[0]?.id === 'p1' && foreignHits.length === 0,
     exportPath,
     big: {
       blocks: 10_000,

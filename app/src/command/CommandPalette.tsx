@@ -8,6 +8,7 @@ export type CommandId =
   | 'export-json'
   | 'import-json'
   | 'new-room'
+  | 'find'
   | 'theme'
   | 'pin-atmosphere'
   | 'stop-atmosphere'
@@ -20,6 +21,7 @@ const COMMANDS: Array<{ id: CommandId; label: string; hint?: string }> = [
   { id: 'export-json', label: 'Export room as JSON', hint: 'file' },
   { id: 'import-json', label: 'Import room from JSON', hint: 'file' },
   { id: 'new-room', label: 'New room', hint: 'clear' },
+  { id: 'find', label: 'Find in this room', hint: 'search' },
   { id: 'theme', label: 'Toggle light / dark', hint: 'appearance' },
   { id: 'pin-atmosphere', label: 'Pin this feel', hint: 'atmosphere' },
   { id: 'stop-atmosphere', label: 'Stop adapting', hint: 'atmosphere' },

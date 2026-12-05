@@ -7,6 +7,11 @@
     var(--paper);
 }
 
+/* The find pane takes a row of its own; the transcript gives up that height. */
+.room.finding {
+  grid-template-rows: auto auto 1fr auto;
+}
+
 /* ---------- masthead ---------- */
 
 .masthead {
@@ -440,6 +445,18 @@
 .block.pinned {
   border-left: 2px solid var(--accent);
   padding-left: 16px;
+}
+
+/* The find pane's current match, arriving. */
+.block.hit {
+  background: var(--accent-soft);
+  animation: hit-in var(--dur-slow) var(--ease);
+}
+
+@keyframes hit-in {
+  from {
+    background-color: var(--accent-line);
+  }
 }
 
 .inline-caret {
@@ -1352,6 +1369,102 @@ select.field-input option {
   .field-grid {
     grid-template-columns: 1fr;
   }
+}
+
+/* ---------- find in the room ---------- */
+
+.find {
+  border-bottom: 1px solid var(--rule);
+}
+
+.find-inner {
+  max-width: var(--measure);
+  margin-inline: auto;
+  padding: 8px var(--gutter) 10px;
+}
+
+.find-row {
+  display: flex;
+  align-items: baseline;
+  gap: 16px;
+}
+
+.find-input {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 0;
+  border: 0;
+  background: none;
+  outline: none;
+  color: var(--ink);
+  font-family: var(--serif);
+  font-size: var(--step-1);
+}
+
+.find-input::placeholder {
+  color: var(--ink-faint);
+}
+
+.find-count {
+  font-family: var(--mono);
+  font-size: var(--step--2);
+  color: var(--ink-faint);
+  white-space: nowrap;
+}
+
+.find-note {
+  margin: 6px 0 0;
+  font-family: var(--mono);
+  font-size: var(--step--2);
+  color: var(--ink-faint);
+  overflow-wrap: anywhere;
+}
+
+.find-results {
+  max-height: 30vh;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--rule-strong) transparent;
+}
+
+/* Each row: who spoke, then the words around the match. The band reaches a
+   little past the measure so the text stays aligned with the input above. */
+.find-hit {
+  display: grid;
+  grid-template-columns: 5.5em minmax(0, 1fr);
+  gap: 14px;
+  align-items: baseline;
+  margin: 0 -10px;
+  padding: 7px 10px;
+  cursor: pointer;
+  color: var(--ink-dim);
+}
+
+.find-hit.active {
+  background: var(--accent-soft);
+  color: var(--ink);
+}
+
+.find-who {
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+}
+
+.find-snippet {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
+.find-snippet mark {
+  background: none;
+  color: var(--accent);
+  font-weight: 600;
 }
 
 /* ---------- composer ---------- */

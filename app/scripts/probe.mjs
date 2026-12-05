@@ -49,7 +49,7 @@ const timer = setInterval(() => {
     console.log(`test          ${result.test.ttftMs} ms · ${JSON.stringify(result.test.text)}`)
     console.log(`stream text   ${JSON.stringify(result.text)}`)
     console.log(`events        ${result.tokenEvents} token · ${result.doneEvents} done · ${result.errorEvents} error`)
-    console.log(`db            loaded=${result.db.loadedMatches} · hits=${result.db.hits} · ${result.db.exportPath}`)
+    console.log(`db            loaded=${result.db.loadedMatches} · hits=${result.db.hits} · scoped=${result.db.scoped} · ${result.db.exportPath}`)
     console.log(`db round-trip  ${result.db.roundTrip ? 'byte-identical' : 'MISMATCH'}`)
     console.log(
       `db 10k         ${result.db.big.blocks} blocks · save ${result.db.big.saveMs} ms · search ${result.db.big.searchMs} ms · ${result.db.big.hits} hits`,
@@ -83,6 +83,7 @@ const timer = setInterval(() => {
       result.db.big.hits > 0 &&
       result.db.big.searchMs <= 30 &&
       result.db.hits === 1 &&
+      result.db.scoped === true &&
       existsSync(result.db.exportPath)
 
     console.log('─'.repeat(52))

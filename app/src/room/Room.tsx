@@ -17,6 +17,7 @@ import {
 import { lastAppliedUpdate } from '../update/update'
 import BlockView from './BlockView'
 import Composer from './Composer'
+import FindPanel from './FindPanel'
 import Settings from '../settings/Settings'
 import {
   cancelStream,
@@ -124,8 +125,14 @@ export default function Room() {
     'provider',
   )
   const [paletteOpen, setPaletteOpen] = createSignal(false)
+  const [findOpen, setFindOpen] = createSignal(false)
+  /** The match the find pane points at, tinted while it does. */
+  const [hitId, setHitId] = createSignal<string | null>(null)
+  /** What the find pane last asked; reopened, it resumes there. */
+  let findQuery = ''
   const runs = new Map<string, AgentRun>()
   let scroller: HTMLDivElement | undefined
+  let composerInput: HTMLTextAreaElement | undefined
   let contentEl: HTMLDivElement | undefined
   let observer: ResizeObserver | undefined
   let streamTimer: number | undefined
@@ -146,6 +153,14 @@ export default function Room() {
   /** How long a round's `done` may trail the end of its stream before the run
    *  is written off as ended without one. */
   const DONE_GRACE_MS = 250
+  /** Blocks kept above a block the find pane lands on. Two is enough to read
+   *  it in context, and few enough to fit on screen — blocks out of view are
+   *  only estimated until they lay out (see `jumpToBlock`). */
+  const JUMP_CONTEXT = 2
+  /** Where the landed block sits below the top of the transcript, in px. Low
+   *  enough that even two one-line blocks above it leave the scroller clear
+   *  of the zone where it asks for older blocks. */
+  const JUMP_LEAD = 96
 
   const chatWidth = () => widthOf(config())
 
@@ -192,14 +207,36 @@ export default function Room() {
     applyTheme(current === 'light' ? 'dark' : 'light')
   }
 
+  /** Close the find pane. The transcript is taller again, so a room that was
+   *  following stays on its newest message. */
+  const dismissFind = () => {
+    setFindOpen(false)
+    queueMicrotask(() => {
+      if (following()) pinToBottom()
+    })
+  }
+
   const onGlobalKey = (e: KeyboardEvent) => {
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
       e.preventDefault()
+      if (findOpen()) dismissFind()
       setPaletteOpen((open) => !open)
       return
     }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f' && !settingsOpen()) {
+      e.preventDefault()
+      setPaletteOpen(false)
+      setFindOpen(true)
+      return
+    }
     if (e.key === 'Escape' && !settingsOpen() && !paletteOpen()) {
-      stopStream()
+      // The find pane is dismissed first, and the hand goes back to the composer.
+      if (findOpen()) {
+        dismissFind()
+        composerInput?.focus()
+      } else {
+        stopStream()
+      }
     }
   }
 
@@ -681,6 +718,9 @@ export default function Room() {
         setSettingsTab('about')
         setSettingsOpen(true)
         break
+      case 'find':
+        setFindOpen(true)
+        break
       case 'export-md':
         void exportRoom('md')
         break
@@ -773,6 +813,31 @@ export default function Room() {
     setFollowing(true)
     setAnchor(0)
     pinToBottom()
+  }
+
+  /** Land the room on a block, however far up it sits: the reading window
+   *  starts two blocks above it, and the block settles just below the top of
+   *  the transcript with that much context above. Older blocks load as they
+   *  do on any scroll up. */
+  const jumpToBlock = (id: string) => {
+    const index = room.order.indexOf(id)
+    if (index < 0) return
+    setFollowing(false)
+    setAnchor(Math.max(0, index - JUMP_CONTEXT))
+    setHitId(id)
+    const land = () => {
+      const el = contentEl?.querySelector<HTMLElement>(`[data-b-id="${CSS.escape(id)}"]`)
+      const box = scroller
+      if (!el || !box) return
+      const top =
+        el.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop
+      box.scrollTop = top - JUMP_LEAD
+    }
+    // After the render flush, when the block is in the document; then once
+    // more after the frame has laid out, when the blocks above it have their
+    // real height instead of an estimate.
+    queueMicrotask(land)
+    requestAnimationFrame(() => window.setTimeout(land, 0))
   }
 
   onCleanup(() => {
@@ -875,7 +940,7 @@ export default function Room() {
   }
 
   return (
-    <div class={chatWidthClass()}>
+    <div class={chatWidthClass()} classList={{ finding: findOpen() }}>
       <header class="masthead">
         <span class="wordmark">BELEN</span>
         <span class="masthead-right">
@@ -901,6 +966,19 @@ export default function Room() {
         </span>
       </header>
 
+      <Show when={findOpen()}>
+        <FindPanel
+          roomId={room.id}
+          byId={room.byId}
+          initialQuery={findQuery}
+          onQuery={(query) => (findQuery = query)}
+          onSelect={(id) => (id ? jumpToBlock(id) : setHitId(null))}
+          onResize={() => {
+            if (following()) pinToBottom()
+          }}
+        />
+      </Show>
+
       <main class="measure" ref={scroller} onScroll={onScroll}>
         <div class="measure-content" ref={contentEl}>
           <For each={visibleOrder()}>
@@ -908,6 +986,7 @@ export default function Room() {
               <BlockView
                 block={room.byId[id]}
                 active={room.activeId === id}
+                hit={hitId() === id}
                 onPin={pin}
                 onFork={forkBlock}
                 onCancel={cancelAgent}
@@ -954,7 +1033,7 @@ export default function Room() {
         </Show>
       </main>
 
-      <Composer onSend={send} />
+      <Composer onSend={send} ref={(el) => (composerInput = el)} />
 
       <Show when={settingsOpen()}>
         <Settings

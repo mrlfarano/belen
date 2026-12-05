@@ -428,3 +428,46 @@ Design notes:
 - Performance budgets measured on macOS (N4, 2026-11-24): every hard gate
   passes — startup 470 ms median, working set 114 MB, summon 72 ms, `probe`
   PASS — with the gates left at their Windows calibration.
+
+## Find in the room (2026-12-04)
+
+Plan: [07-search.md](07-search.md). The room's full-text index (T23) had
+never had a caller outside the probe; N1 marked search *"N/A — the app has no
+room search on any platform"*. F ids are the plan's.
+
+| ID | Task | Output | Evidence |
+|---|---|---|---|
+| F1 | The index: scoped to the room, prefix terms, room order, the caller's limit; a sub-agent's answer indexed | `db.rs`, `lib.rs` | **Done** — 3/3 Rust tests on private databases (`cargo test db::`): the same block ids in two rooms and neither's words leak; `trip` → `b1, b2, b4` in room order with the limit honoured; a worker's output found, a tool preview not; a room saved twice indexed once |
+| F2 | Pure logic: snippet parts, speakers, joining hits with the room, the cap, stepping | `room/find.ts` | **Done** — 13 Vitest cases (`find.test.ts`); suite 220/220, typecheck clean |
+| F3 | The pane: 160 ms debounce, stale answers dropped, keys, IME guard, ARIA combobox | `room/FindPanel.tsx`, `room.css` | **Done** — driven live (below) |
+| F4 | Room wiring: `⌘F`, the `Esc` rule, jump + tint, focus back to the composer, palette command, `data-b-id` | `Room.tsx`, `BlockView.tsx`, `CommandPalette.tsx`, `Composer.tsx` | **Done** — driven live (below) |
+| F5 | Probe row, README, CHANGELOG, bump `0.8.0` | `probe.ts`, `probe.mjs`, docs, the four version files | **Done** — `pnpm probe` PASS: `db … hits=1 · scoped=true`, 10k search **2 ms** |
+
+**Driven live** (illaoi, release and dev builds; `BELEN_DATA_DIR` on a copy of
+`app/data`, so the database also holds the probe's 10 000 `lorem` rows, with a
+seeded 201-block room): keystrokes and clicks through System Events and
+CGEvents; evidence from the accessibility tree and window captures.
+
+- `⌘F` opens the pane with the input focused; `trip` lists its four matches
+  in the order they were said (`trip` reaching `trips`), each row naming its
+  speaker with the term in the accent.
+- `↓` walks the matches across the room — blocks 11, 61, 150, 190 — and
+  wraps; each lands just below the top of the transcript, tinted, with two
+  blocks above it. A real mouse click on a row selects it and leaves the
+  input focused.
+- `Esc` closes the pane, leaves the reader on the match and focus in the
+  composer; `⌘F` again resumes with the query kept. A demo reply in flight
+  through the whole exchange saved complete (418 of 418 characters).
+- `quokka` (block 4) and `narwhal` (block 199) land at either end of the
+  room; `platypuses` finds a sub-agent's output; `lorem` — 10 000 rows in the
+  database, none in this room — says *No match in this room*; `draft` says
+  *20+ matches* and *First 20 — narrow the query to see the rest.*
+- The palette lists **Find in this room** (`search`), and `Enter` opens the
+  pane. `⌘F` is ignored while Settings is open; `Esc` there closes Settings
+  alone.
+
+**Found while driving, not fixed here:** `Esc` pressed in the command palette
+also stops a running stream — the palette closes itself before the window's
+key handler runs, which then sees no overlay (a reply saved at 415 of its 418
+characters). One `stopPropagation` in `CommandPalette`'s key handler is the
+fix.

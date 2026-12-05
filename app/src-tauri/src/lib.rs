@@ -255,8 +255,8 @@ fn room_load(room_id: String) -> Result<Option<String>, String> {
 }
 
 #[tauri::command]
-fn room_search(query: String) -> Result<Vec<SearchHit>, String> {
-    db::search(&query)
+fn room_search(query: String, room_id: String, limit: usize) -> Result<Vec<SearchHit>, String> {
+    db::search(&query, &room_id, limit)
 }
 
 #[tauri::command]

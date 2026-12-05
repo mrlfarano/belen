@@ -8,6 +8,8 @@ import { parseBui } from '../bui/schema'
 export default function BlockView(props: {
   block: Block
   active: boolean
+  /** The find pane's current match. */
+  hit?: boolean
   onPin: (id: string) => void
   onFork: (id: string) => void
   onCancel?: (id: string) => void
@@ -20,12 +22,14 @@ export default function BlockView(props: {
   return (
     <article
       class="block"
+      data-b-id={b().id}
       classList={{
         'block-user': b().kind === 'user',
         'block-assistant': b().kind === 'assistant' || b().kind === 'text',
         'block-artifact': b().kind === 'artifact',
         pinned: !!b().pinned,
         active: props.active,
+        hit: !!props.hit,
       }}
     >
       <Show when={b().kind === 'user'}>
