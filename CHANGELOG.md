@@ -5,6 +5,43 @@ All notable changes to BELEN are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.10.0] — 2026-12-05
+
+### Added
+
+- **Her tools work with the LM Studio and Ollama presets.** The two presets
+  chatted without tools while Settings showed every switch on; she is offered
+  the same tools as any OpenAI-compatible server now. A model with no tool
+  support refuses the table, and the room asks once more without it — one
+  line says so, and nothing is sent with tools for the rest of the session.
+
+### Changed
+
+- **The room remembers her tool calls.** History kept prose only, so with a
+  local model she saw herself announce a command and then answer out of
+  nowhere — and stopped calling anything. Each answer now keeps a short trace
+  of the calls it made and what came back, and later sends replay the
+  exchange the way the run did.
+
+### Fixed
+
+- **Save keeps the model the dropdown shows.** After Discover models, a saved
+  model the server no longer listed stayed selected in the background: the
+  dropdown showed the new one and Save wrote the old one back, so every send
+  asked for a model that was not loaded.
+- **Switching provider starts clean.** The previous provider's model and key
+  stayed in the form and were saved — and on Discover, sent — as the new
+  provider's. Coming back to the saved provider restores what was saved.
+- **No more demo tables and charts in real conversations.** A message with
+  "compare", "price", "trend" or "visual" in it drew a canned table or chart
+  of made-up models above her answer. The demo's components now appear only
+  when no provider is configured.
+- **Stop on a sub-agent stops the model.** Stop cancelled the run in the room
+  only; the request kept generating on the server, and with a one-request
+  server the next message waited for it. Stop and both budgets now abort the
+  request, and a sub-agent whose request fails says so instead of sitting at
+  "running".
+
 ## [0.9.1] — 2026-12-04
 
 ### Fixed

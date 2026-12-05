@@ -32,10 +32,11 @@ import {
   createToolSession,
   MAX_TOOL_ROUNDS,
   nextRoundMessages,
+  refusedTools,
   type Approval,
   type BrokerResult,
 } from '../providers/toolLoop'
-import { toolsFor } from '../providers/tools'
+import { toolsFor, type ToolSchema } from '../providers/tools'
 import { atmosphereOf, toolsOf, widthOf, withAtmosphere } from '../providers/config'
 import { applyMode, modeFor } from '../providers/modes'
 import {
@@ -45,6 +46,7 @@ import {
   workspaceLine,
 } from './prompt'
 import { approvalPreview } from './approval'
+import { roomHistory, traceArguments } from './history'
 import type {
   AppConfig,
   AtmosphereConfig,
@@ -110,8 +112,18 @@ const SYSTEM = [
 
 export default function Room() {
   const store = createRoomStore()
-  const { room, append, appendText, setText, setMeta, appendOutput, setActive, togglePin, fork } =
-    store
+  const {
+    room,
+    append,
+    appendText,
+    addToolCall,
+    setText,
+    setMeta,
+    appendOutput,
+    setActive,
+    togglePin,
+    fork,
+  } = store
   const [visibleCount, setVisibleCount] = createSignal(WINDOW_INITIAL)
   /** True while the transcript follows new content; false while reading history. */
   const [following, setFollowing] = createSignal(true)
@@ -146,6 +158,8 @@ export default function Room() {
   let liveSession: ReturnType<typeof createToolSession> | null = null
   /** Gated calls waiting for the user in the live run, by call id. */
   let liveApprovals: Map<string, (decision: Approval) => void> | null = null
+  /** `provider:model` whose server refused the tool table this session. */
+  let toolsRefusedFor = ''
 
   /** A tool block in one of these states belongs to a run that is still going. */
   const IN_FLIGHT = new Set(['queued', 'running', 'awaiting'])
@@ -315,21 +329,6 @@ export default function Room() {
     scheduleSave()
   }
 
-  const history = (): ChatMessage[] => {
-    const out: ChatMessage[] = []
-    for (const id of room.order) {
-      const block = room.byId[id]
-      if (!block || block.forkOf) continue
-      if ((block.kind === 'user' || block.kind === 'assistant') && block.text?.trim()) {
-        out.push({
-          role: block.kind === 'user' ? 'user' : 'assistant',
-          content: block.text,
-        })
-      }
-    }
-    return out.slice(-20)
-  }
-
   const systemPrompt = () => {
     const extra = skills
       .installed()
@@ -370,9 +369,13 @@ export default function Room() {
 
     const workspace = config()?.workspace
     // What the model is shown follows the switches; the broker re-checks them.
-    const tools = toolsFor(config(), provider.kind)
+    // A model whose server refused the tool table this session is asked without it.
+    const toolKey = `${provider.id}:${model}`
+    const tools = toolsRefusedFor === toolKey ? [] : toolsFor(config(), provider.kind)
     const withTools = tools.length > 0
-    const base = history()
+    // The calls come back too: fed prose alone, a small model learned to
+    // announce a command and then answer out of nowhere — and to stop calling.
+    const base = roomHistory(room)
     const system = [
       // Per send: "now" must belong to the message it rides with.
       clockLine(),
@@ -481,9 +484,18 @@ export default function Room() {
       await runRound(sent, nextId)
     }
 
-    const runRound = async (messages: ChatMessage[], blockId: string): Promise<void> => {
+    /**
+     * One round. Resolves `'refused'` when the server turned the tool table
+     * away before reading a token; the caller then asks once more without it.
+     */
+    const runRound = async (
+      messages: ChatMessage[],
+      blockId: string,
+      roundTools: ToolSchema[] = tools,
+    ): Promise<'refused' | undefined> => {
       rounds++
       const thisRound = rounds
+      let refused = false
       await streamChat(
         spec,
         model,
@@ -494,8 +506,15 @@ export default function Room() {
           if (event.type === 'token') {
             batcher.push(event.text)
           } else if (event.type === 'toolCall') {
+            // Kept on the answer's block: a later send replays the call and
+            // what came back, the way this run does.
+            addToolCall(blockId, {
+              id: event.callId,
+              name: event.name,
+              arguments: traceArguments(event.arguments),
+            })
             const toolBlockId = append('tool', '', {
-              meta: { status: 'queued', callId: event.callId },
+              meta: { status: 'queued', callId: event.callId, name: event.name },
             })
             toolBlocks.set(event.callId, toolBlockId)
             void session?.handle(event)
@@ -505,17 +524,31 @@ export default function Room() {
             void onDone(blockId)
           } else if (event.type === 'error') {
             batcher.flush()
+            if (roundTools.length > 0 && refusedTools(event.message)) {
+              refused = true
+              return
+            }
             append('system', `Provider error: ${event.message}`)
             stopStream()
           }
         },
-        tools,
+        roundTools,
         streamId,
       )
+      return refused ? 'refused' : undefined
     }
 
     try {
-      await runRound(base, id)
+      // A server that refuses the tool table gets the same round once more
+      // without it, and nothing with tools for the rest of the session.
+      if ((await runRound(base, id)) === 'refused' && alive()) {
+        toolsRefusedFor = toolKey
+        append(
+          'system',
+          "The model's server refused the tools, so this answer runs without them.",
+        )
+        await runRound(base, id, [])
+      }
       // A round ending is not the run ending. When the model called tools,
       // `onDone` is still waiting on them and starts the next round itself.
       // Stopping here unconditionally, as this used to, ended the run before
@@ -530,6 +563,22 @@ export default function Room() {
         stopStream()
       }
     }
+  }
+
+  /** The demo's stand-in for a model-proposed component, typed out like a stream. */
+  const streamArtifact = (payload: BuiPayload) => {
+    const artifactId = append('artifact', '', stamp())
+    const json = JSON.stringify(payload)
+    let i = 0
+    artifactTimer = window.setInterval(() => {
+      if (i >= json.length) {
+        if (artifactTimer) clearInterval(artifactTimer)
+        artifactTimer = undefined
+        return
+      }
+      appendText(artifactId, json.slice(i, i + 24))
+      i += 24
+    }, 22)
   }
 
   const streamDemo = () => {
@@ -569,7 +618,7 @@ export default function Room() {
       input,
       // Recent turns ahead of the command, so agents like critic can see the
       // answer they are reviewing. The command itself is re-sent as the input.
-      context: history().slice(0, -1),
+      context: roomHistory(room).slice(0, -1),
       model: provider.model,
       spec,
       handlers: {
@@ -620,37 +669,16 @@ export default function Room() {
     append('user', text, stamp())
     scheduleSave()
 
-    if (/chart|graph|trend|price|plot|visual/i.test(text)) {
-      const artifactId = append('artifact', '', stamp())
-      const json = JSON.stringify(CHART)
-      let i = 0
-      artifactTimer = window.setInterval(() => {
-        if (i >= json.length) {
-          if (artifactTimer) clearInterval(artifactTimer)
-          artifactTimer = undefined
-          return
-        }
-        appendText(artifactId, json.slice(i, i + 24))
-        i += 24
-      }, 22)
-    } else if (/compare/i.test(text)) {
-      const artifactId = append('artifact', '', stamp())
-      const json = JSON.stringify(TABLE)
-      let i = 0
-      artifactTimer = window.setInterval(() => {
-        if (i >= json.length) {
-          if (artifactTimer) clearInterval(artifactTimer)
-          artifactTimer = undefined
-          return
-        }
-        appendText(artifactId, json.slice(i, i + 24))
-        i += 24
-      }, 22)
-    }
-
     if (config()?.provider) {
       void streamReal()
     } else {
+      // Only the demo has no model to propose a component, so only the demo
+      // types a canned one. With a provider it arrived whatever she answered.
+      if (/chart|graph|trend|price|plot|visual/i.test(text)) {
+        streamArtifact(CHART)
+      } else if (/compare/i.test(text)) {
+        streamArtifact(TABLE)
+      }
       streamDemo()
     }
   }

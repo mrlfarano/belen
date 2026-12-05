@@ -13,6 +13,7 @@ import { loadOAuth } from '../providers/auth'
 import {
   ASK_BEFORE_OPTIONS,
   CHAT_WIDTHS,
+  modelAfterDiscovery,
   atmosphereOf,
   toolsOf,
   withAtmosphere,
@@ -131,26 +132,36 @@ export default function Settings(props: Props) {
   if (props.config?.provider) void openExisting()
 
   const choose = (id: string) => {
-    const p = PROVIDERS.find((x) => x.id === id)
-    setSelected(id)
     setError(null)
     setNotice(null)
     setTest(null)
+    setDevice(null)
+    setOauthStatus(null)
+    setOauthAccess(null)
+
+    // Back on the saved provider, everything that was saved comes back.
+    if (id === props.config?.provider?.id) {
+      void openExisting()
+      return
+    }
+
+    const p = PROVIDERS.find((x) => x.id === id)
+    setSelected(id)
+    // A different provider starts clean. The model and the key used to stay
+    // behind: hers was saved — and on Discover, sent — as the new provider's.
     setModels([])
+    setModel('')
+    setApiKey('')
     setAuthMode('apiKey')
     setOauthClientId('')
     setDeviceEndpoint('')
     setTokenEndpoint('')
     setScope('')
-    setDevice(null)
-    setOauthStatus(null)
-    setOauthAccess(null)
 
     if (p) {
       setBaseUrl(p.baseUrl)
       setKind(p.kind)
       setEnvVar(defaultEnv(p.kind))
-      if (p.auth === 'none') setApiKey('')
     }
     if (id === 'custom') {
       setBaseUrl('')
@@ -202,12 +213,10 @@ export default function Settings(props: Props) {
     try {
       const list = await discover(spec())
       setModels(list)
-      if (!model()) {
-        const current = provider()
-        const preferred = current ? knownModels(current) : []
-        const pick = preferred.find((p) => list.some((m) => m.id === p.id))
-        setModel(pick?.id ?? list[0]?.id ?? '')
-      }
+      // The dropdown and the saved value must agree: a model the endpoint did
+      // not list gives way to one it does.
+      const current = provider()
+      setModel(modelAfterDiscovery(list, model(), current ? knownModels(current) : []))
     } catch (e) {
       const current = provider()
       const fallback = current ? knownModels(current) : []
@@ -346,9 +355,7 @@ export default function Settings(props: Props) {
 
         setModels(list)
         const current = provider()
-        const preferred = current ? knownModels(current) : []
-        const pick = preferred.find((p) => list.some((m) => m.id === p.id))
-        chosen = pick?.id ?? list[0]?.id ?? ''
+        chosen = modelAfterDiscovery(list, '', current ? knownModels(current) : [])
 
         if (!chosen) {
           setNotice('No models returned — check the key and endpoint.')

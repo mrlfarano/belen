@@ -4,6 +4,7 @@ import type {
   AtmosphereConfig,
   AtmosphereMode,
   ChatWidth,
+  ModelInfo,
   ToolsConfig,
 } from './types'
 
@@ -86,6 +87,22 @@ export function withAtmosphere(
   patch: Partial<AtmosphereConfig>,
 ): AppConfig {
   return mergeConfig(config, { atmosphere: { ...(config?.atmosphere ?? {}), ...patch } })
+}
+
+/**
+ * The model Settings holds after a discovery: the one already chosen while
+ * the endpoint still lists it, otherwise the first model its provider is
+ * known to serve, otherwise the first one listed. A model the endpoint did
+ * not list is not one it serves — kept, it left the dropdown showing the new
+ * model while Save wrote the old one back.
+ */
+export function modelAfterDiscovery(
+  list: ModelInfo[],
+  current: string,
+  preferred: ModelInfo[] = [],
+): string {
+  if (list.some((m) => m.id === current)) return current
+  return preferred.find((p) => list.some((m) => m.id === p.id))?.id ?? list[0]?.id ?? ''
 }
 
 const isOneOf = <T extends string>(allowed: T[], value: T | undefined, fallback: T): T =>

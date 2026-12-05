@@ -1,5 +1,6 @@
 import { createStore, produce } from 'solid-js/store'
 import type { Block, BlockKind, RoomState } from './types'
+import type { ToolCallRef } from '../providers/types'
 
 let seq = 0
 const nextId = () => `b${++seq}`
@@ -51,6 +52,10 @@ export function createRoomStore(initial?: Partial<Pick<RoomState, 'id' | 'title'
 
   const appendOutput = (id: string, delta: string) =>
     setRoom('byId', id, 'meta', 'output', (output) => (output ?? '') + delta)
+
+  /** One more tool call on an answer's block, for a later send to replay. */
+  const addToolCall = (id: string, call: ToolCallRef) =>
+    setRoom('byId', id, 'toolCalls', (calls) => [...(calls ?? []), call])
 
   const setActive = (id: string | null) => setRoom('activeId', id)
 
@@ -124,6 +129,7 @@ export function createRoomStore(initial?: Partial<Pick<RoomState, 'id' | 'title'
     setText,
     setMeta,
     appendOutput,
+    addToolCall,
     setActive,
     togglePin,
     fork,

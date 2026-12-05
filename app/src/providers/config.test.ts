@@ -3,6 +3,7 @@ import {
   ASK_BEFORE_OPTIONS,
   CHAT_WIDTHS,
   mergeConfig,
+  modelAfterDiscovery,
   toolsOf,
   withChatWidth,
   withTools,
@@ -121,5 +122,31 @@ describe('tool switches', () => {
     expect(next.tools).toEqual({ network: true, shell: true })
     expect(next.provider?.id).toBe('zai')
     expect(next.grants).toEqual({ summarize: ['net'] })
+  })
+})
+
+describe('modelAfterDiscovery', () => {
+  const listed = [
+    { id: 'inkling-2', label: 'inkling-2' },
+    { id: 'qwen3', label: 'qwen3' },
+  ]
+
+  it('keeps the chosen model while the endpoint still lists it', () => {
+    expect(modelAfterDiscovery(listed, 'qwen3')).toBe('qwen3')
+  })
+
+  it('gives up a model the endpoint did not list for one it does', () => {
+    // Kept, it left the dropdown showing the discovered model while Save
+    // wrote the stale one back — and every send then asked for a model the
+    // server was not serving.
+    expect(modelAfterDiscovery(listed, 'qwen3.8-flash')).toBe('inkling-2')
+  })
+
+  it('prefers a model the provider is known to serve', () => {
+    expect(modelAfterDiscovery(listed, 'gone', listed.slice(1))).toBe('qwen3')
+  })
+
+  it('holds nothing when the endpoint lists nothing', () => {
+    expect(modelAfterDiscovery([], 'gone')).toBe('')
   })
 })

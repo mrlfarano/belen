@@ -45,9 +45,11 @@ describe('toolsFor', () => {
       workspace: 'C:\\w',
       tools: { network: true, files: 'write', shell: true },
     }
-    for (const kind of ['openai', 'anthropic', 'google']) expect(toolsFor(all, kind)).toHaveLength(8)
-    expect(toolsFor(all, 'ollama')).toEqual([])
-    expect(toolsFor(all, 'lmstudio')).toEqual([])
+    for (const kind of ['openai', 'anthropic', 'google', 'ollama', 'lmstudio']) {
+      expect(toolsFor(all, kind)).toHaveLength(8)
+    }
+    // A kind no adapter knows is promised nothing.
+    expect(toolsFor(all, 'carrier-pigeon')).toEqual([])
   })
 
   it('needs no workspace: with none chosen, the broker works in the home folder', () => {

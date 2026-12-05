@@ -202,4 +202,111 @@ describe('sub-agent run', () => {
     expect(statuses.some((s) => s.includes('token budget'))).toBe(true)
     expect(cleanups).toBe(1)
   })
+
+  // A request that stands still until something aborts it — the model is
+  // still generating — and rejects the moment it does, as Rust's does.
+  const pending = () => {
+    let started = ''
+    let reject!: (reason: unknown) => void
+    const stream: AgentStream = (_spec, _model, _messages, _system, _onEvent, _tools, streamId) =>
+      new Promise<void>((_resolve, no) => {
+        started = streamId ?? ''
+        reject = no
+      })
+    const aborted: string[] = []
+    const abort = async (id: string) => {
+      aborted.push(id)
+      reject('cancelled')
+    }
+    return { stream, abort, aborted, started: () => started }
+  }
+
+  const statusesOf: string[] = []
+  const record = (status: string, detail?: string) => statusesOf.push(`${status}: ${detail ?? ''}`)
+
+  it('Stop aborts the request, by the stream id it was started with', async () => {
+    statusesOf.length = 0
+    const request = pending()
+    const run = startSubAgent(
+      { manifest, input: 'hello', model: 'mock-fast', spec, handlers: { onToken: () => {}, onStatus: record } },
+      request.stream,
+      request.abort,
+    )
+    expect(request.started()).toMatch(/^agent-\d+-\d+$/)
+
+    run.cancel()
+    await run.finished
+
+    expect(request.aborted).toEqual([request.started()])
+    // The rejected request is not reported as a second failure.
+    expect(statusesOf).toEqual(['error: cancelled'])
+    expect(run.closed).toBe(true)
+  })
+
+  it('the time budget aborts the request', async () => {
+    statusesOf.length = 0
+    const request = pending()
+    const run = startSubAgent(
+      {
+        manifest: { ...manifest, budget: { maxTurns: 1, maxTokens: 100, maxMs: 10 } },
+        input: 'hello',
+        model: 'mock-fast',
+        spec,
+        handlers: { onToken: () => {}, onStatus: record },
+      },
+      request.stream,
+      request.abort,
+    )
+
+    await run.finished
+
+    expect(request.aborted).toEqual([request.started()])
+    expect(statusesOf).toEqual(['error: time budget'])
+  })
+
+  it('the token budget aborts the request', async () => {
+    statusesOf.length = 0
+    let emit: ((event: StreamEvent) => void) | undefined
+    let started = ''
+    let reject!: (reason: unknown) => void
+    const stream: AgentStream = (_spec, _model, _messages, _system, onEvent, _tools, streamId) =>
+      new Promise<void>((_resolve, no) => {
+        emit = onEvent
+        started = streamId ?? ''
+        reject = no
+      })
+    const aborted: string[] = []
+    const run = startSubAgent(
+      { manifest, input: 'hello', model: 'mock-fast', spec, handlers: { onToken: () => {}, onStatus: record } },
+      stream,
+      async (id) => {
+        aborted.push(id)
+        reject('cancelled')
+      },
+    )
+
+    // The budget is 100 "tokens" of four characters: past 400, the run stops.
+    for (let i = 0; i < 401; i++) emit!({ type: 'token', text: 'x' })
+    await run.finished
+
+    expect(aborted).toEqual([started])
+    expect(statusesOf).toEqual(['error: token budget'])
+  })
+
+  it('a request that fails is reported, and the run closes', async () => {
+    statusesOf.length = 0
+    const stream: AgentStream = async () => {
+      throw new Error('connection refused')
+    }
+    const run = startSubAgent(
+      { manifest, input: 'hello', model: 'mock-fast', spec, handlers: { onToken: () => {}, onStatus: record } },
+      stream,
+    )
+
+    // It used to reject: the worker then sat at "running" for good.
+    await run.finished
+
+    expect(statusesOf).toEqual(['error: Error: connection refused'])
+    expect(run.closed).toBe(true)
+  })
 })

@@ -1,8 +1,11 @@
-import { streamChat } from '../providers/client'
+import { cancelStream, streamChat } from '../providers/client'
 import type { ChatMessage, ProviderSpec } from '../providers/types'
 import { kernel } from './runtime'
 import type { Manifest } from './types'
 import { clockLine } from '../room/clock'
+
+/** Counts the runs, so each gets a stream id of its own. */
+let runs = 0
 
 export type AgentHandlers = {
   onToken: (text: string) => void
@@ -16,6 +19,8 @@ export type AgentRun = {
 }
 
 export type AgentStream = typeof streamChat
+/** Aborts the request Rust registered under a stream id (`provider_cancel`). */
+export type AgentAbort = (streamId: string) => Promise<void>
 
 type Options = {
   manifest: Manifest
@@ -34,7 +39,11 @@ type Options = {
  * Starts one bounded model pass. The run owns a Cordis fiber; cancelling closes
  * the run exactly once, disposes the fiber, and drops any later token.
  */
-export function startSubAgent(opts: Options, stream: AgentStream = streamChat): AgentRun {
+export function startSubAgent(
+  opts: Options,
+  stream: AgentStream = streamChat,
+  abort: AgentAbort = cancelStream,
+): AgentRun {
   const budget = opts.manifest.budget ?? { maxTurns: 1, maxTokens: 1200, maxMs: 30_000 }
   let cancelled = false
   let settled = false
@@ -43,6 +52,17 @@ export function startSubAgent(opts: Options, stream: AgentStream = streamChat): 
   // `ReturnType<typeof setTimeout>`: number under DOM typings, NodeJS.Timeout
   // when @types/node is in the program (styles/atmosphere.test.ts pulls it in).
   let timer: ReturnType<typeof setTimeout> | undefined
+  // The run's own stream id. Stop and both budgets abort the request in Rust
+  // through it: without one the model kept generating after the room had let
+  // go, and a one-slot server made the next message wait for it.
+  const streamId = `agent-${++runs}-${Date.now()}`
+  const stopRequest = () => {
+    try {
+      void abort(streamId).catch(() => {})
+    } catch {
+      /* nothing registered the request (no host, as under Vitest) */
+    }
+  }
 
   const fiber = kernel.plugin((ctx) => {
     ctx.effect(() => () => {
@@ -53,7 +73,7 @@ export function startSubAgent(opts: Options, stream: AgentStream = streamChat): 
   const close = () => {
     if (closed) return
     closed = true
-    if (timer) clearTimeout(timer)
+    clearTimeout(timer)
     opts.onCleanup?.()
     void fiber.dispose()
   }
@@ -61,6 +81,7 @@ export function startSubAgent(opts: Options, stream: AgentStream = streamChat): 
   const cancel = () => {
     if (cancelled) return
     cancelled = true
+    stopRequest()
     opts.handlers.onStatus('error', 'cancelled')
     close()
   }
@@ -80,6 +101,7 @@ export function startSubAgent(opts: Options, stream: AgentStream = streamChat): 
             chars += event.text.length
             if (chars > budget.maxTokens * 4) {
               cancelled = true
+              stopRequest()
               opts.handlers.onStatus('error', 'token budget')
               close()
               return
@@ -97,7 +119,14 @@ export function startSubAgent(opts: Options, stream: AgentStream = streamChat): 
             opts.handlers.onStatus('error', event.message)
           }
         },
+        [],
+        streamId,
       )
+    } catch (e) {
+      // An aborted request rejects, and its status is already set. Anything
+      // else is the run's own failure: said here, or the worker sits at
+      // "running" for good.
+      if (!cancelled) opts.handlers.onStatus('error', String(e))
     } finally {
       settled = true
       close()
@@ -107,6 +136,7 @@ export function startSubAgent(opts: Options, stream: AgentStream = streamChat): 
   timer = setTimeout(() => {
     if (settled) return
     cancelled = true
+    stopRequest()
     opts.handlers.onStatus('error', 'time budget')
     close()
   }, budget.maxMs)

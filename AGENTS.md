@@ -63,10 +63,13 @@ Rust core — app/src-tauri/src
   `validateToolArgs` → approval gate → `tool_exec`). On `done`,
   `extractBui` turns a fenced payload into an artifact block and
   `afterRound` starts the next round with the exchange appended, bounded by
-  `MAX_TOOL_ROUNDS = 12`. Later sends see prose only: `history()` is the
-  last 20 user/assistant blocks' text.
+  `MAX_TOOL_ROUNDS = 12`. A later send replays the exchange too:
+  `roomHistory` (`room/history.ts`) returns the last 20 turns, each answer
+  carrying the tool calls it made and their result previews.
 - **Stop** (`Esc` or a new send): `stopStream` → `provider_cancel`; every
   callback checks `alive()`; `batcher.flush()` runs before `setActive(null)`.
+  A sub-agent (`/critic`, `/researcher`) streams under an id of its own, so
+  Stop and both of its budgets abort its request the same way.
 - **Persistence**: `scheduleSave` (500 ms debounce) → `room_save`, which
   rewrites the room's `blocks` and FTS rows in one transaction.
   `config_set` replaces `data/config.json` wholesale, so callers merge
@@ -98,7 +101,7 @@ Rust core — app/src-tauri/src
 
 | Path | Purpose |
 |---|---|
-| `app/src/` | Webview. `room/` holds the room UI and its pure logic modules (`scroll-model.ts`, `find.ts`, `prompt.ts`, `approval.ts`, `clock.ts`, `stream.ts`); `providers/`, `bui/`, `skills/`, `atmosphere/` as above; `settings/`, `command/`, `update/`, `perf/`, `styles/` |
+| `app/src/` | Webview. `room/` holds the room UI and its pure logic modules (`scroll-model.ts`, `find.ts`, `history.ts`, `prompt.ts`, `approval.ts`, `clock.ts`, `stream.ts`); `providers/`, `bui/`, `skills/`, `atmosphere/` as above; `settings/`, `command/`, `update/`, `perf/`, `styles/` |
 | `app/src-tauri/` | Rust core (`src/`), `tauri.conf.json`, `Cargo.toml` / `Cargo.lock`, `capabilities/default.json` (`core:default` only), `update.pubkey`, `icons/`, `gen/schemas/` (generated, tracked) |
 | `app/scripts/` | Build and release (`build-hammer.sh`, `build.ps1`, `release.mjs`) and the test harness (`mock-provider.mjs`, `probe.mjs`, `live-probe.mjs`, `perf.mjs`, `summon.mjs`, binary lookup in `lib/exe-path.mjs`) |
 | `.github/workflows/build.yml` | The only workflow: HAMMER's self-hosted runner |
@@ -320,10 +323,17 @@ Commit subjects are sentences, with no conventional-commit prefixes.
   `done` arrived (`DONE_GRACE_MS`), and `await session.pending` before
   `takeRound()`.
 - `config_set` replaces the file — merge first.
-- Room history is prose only. Tool arguments and full results stay in the
-  run; blocks persist bounded `meta` (`label`, `preview` up to 4 000 chars,
-  `output` up to 300, `status`, `ms`, `callId`). The search index holds text
-  and sub-agent output, never tool output.
+- Settings saves the model the dropdown shows: after a discovery the held
+  model is one the endpoint listed (`modelAfterDiscovery`), and choosing a
+  different provider clears the model and the key.
+- Room history replays tool exchanges from traces kept on the blocks
+  (`roomHistory` in `room/history.ts`): an answer records the calls it made,
+  with arguments that parse and fit in 1 KB (`traceArguments`); its tool
+  blocks keep the bounded `meta` the room shows (`label`, `preview` up to
+  4 000 chars, `output` up to 300, `status`, `ms`, `callId`, `name`), and the
+  `output` preview is what a replayed call gets back. The run's full
+  arguments and results stay in memory; a call with no result block is not
+  replayed; the search index holds text and sub-agent output only.
 - A key the room acts on must be claimed. The capture-phase handler in
   `Room.tsx` runs first, claims `Esc` with `preventDefault()`, and returns
   early while a layer (palette, Settings, find) is open; each layer takes
@@ -335,13 +345,16 @@ Commit subjects are sentences, with no conventional-commit prefixes.
 - `updater::handle_startup_args()` stays the first statement of `run()`: the
   `--wait-pid` handoff precedes the single-instance plugin. The download URL
   is re-fetched in Rust, never taken from the webview.
-- Tools are advertised only for `TOOL_KINDS` (`openai`, `anthropic`,
-  `google` — `providers/tools.ts`, pinned by tests): the Ollama and LM
-  Studio presets chat without tools.
+- Tools are advertised for every `ProviderKind` (`TOOL_KINDS` in
+  `providers/tools.ts`, pinned by tests); a kind no adapter knows gets none.
+  A server that turns the tool table away (`refusedTools`: a 4xx that is not
+  credentials, a missing model or a rate limit) gets the round once more
+  without tools, and nothing with tools for the rest of the session.
 - Temperature and max tokens reach the wire only through a mounted
   atmosphere's mode (`applyMode`); `resolveSpec` carries neither.
 - `Room.send` types a canned table or chart artifact for text matching
-  `/chart|graph|trend|price|plot|visual/i` or `/compare/i`, provider or not.
+  `/chart|graph|trend|price|plot|visual/i` or `/compare/i` only without a
+  provider (the demo).
 
 **Touch points**
 

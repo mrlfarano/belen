@@ -1,4 +1,5 @@
 import type { BuiPayload } from '../bui/schema'
+import type { ToolCallRef } from '../providers/types'
 
 export type BlockKind =
   | 'user'
@@ -20,6 +21,11 @@ export type Block = {
   pinned?: boolean
   forkOf?: string | null
   component?: BuiPayload
+  /**
+   * The tool calls this answer made, in order, for a later send to replay.
+   * `arguments` is JSON that parses (`traceArguments`): the wire reads it back.
+   */
+  toolCalls?: ToolCallRef[]
   meta?: Record<string, string>
 }
 

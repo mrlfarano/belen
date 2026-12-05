@@ -170,8 +170,13 @@ export const TOOL_NAMES = new Set(
   [...WORKSPACE_TOOLS, ...WEB_TOOLS, ...WRITE_TOOLS, ...SHELL_TOOLS].map((t) => t.name),
 )
 
-/** Provider kinds whose adapters stream tool calls through the broker. */
-const TOOL_KINDS = new Set(['openai', 'anthropic', 'google'])
+/**
+ * Provider kinds whose adapters stream tool calls through the broker. The
+ * local presets speak the OpenAI wire too — left out, they had Settings show
+ * every switch on while the model was offered nothing. A model with no tool
+ * support refuses the table, and the room asks once more without it.
+ */
+const TOOL_KINDS = new Set(['openai', 'anthropic', 'google', 'ollama', 'lmstudio'])
 
 /**
  * The tools to advertise for one send: protocol support first, then the

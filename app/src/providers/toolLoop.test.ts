@@ -4,6 +4,7 @@ import {
   createToolSession,
   MAX_TOOL_ROUNDS,
   nextRoundMessages,
+  refusedTools,
 } from './toolLoop'
 import type { Approval, BrokerResult, ToolBroker } from './toolLoop'
 import type { ChatMessage, StreamEvent } from './types'
@@ -350,5 +351,23 @@ describe('approval gate', () => {
     expect(broker).not.toHaveBeenCalled()
     expect(ui.onCallDone).toHaveBeenCalledWith('c1', 'error', 'cancelled', 0)
     expect(session.extendHistory([], '')[1].content).toContain('cancelled')
+  })
+})
+
+describe('refusedTools', () => {
+  it('reads a client error that is not about credentials, the model or pacing as a refused tool table', () => {
+    expect(
+      refusedTools(
+        'HTTP 400 Bad Request: {"error":{"message":"dolphin-mistral does not support tools"}}',
+      ),
+    ).toBe(true)
+    expect(refusedTools('HTTP 422 Unprocessable Entity: tools')).toBe(true)
+  })
+
+  it('leaves credentials, a missing model, a rate limit, server faults and transport errors alone', () => {
+    for (const status of [401, 403, 404, 429, 500, 502, 503]) {
+      expect(refusedTools(`HTTP ${status}: tools`)).toBe(false)
+    }
+    expect(refusedTools('error decoding response body')).toBe(false)
   })
 })

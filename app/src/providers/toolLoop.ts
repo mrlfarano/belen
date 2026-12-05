@@ -7,8 +7,10 @@ import type { AskBefore, ChatMessage, StreamEvent, ToolCallRef } from './types'
  * broker, and produces the provider-neutral history extension the next round
  * needs (assistant tool_calls + matching tool results, keyed by call id).
  *
- * Model arguments and tool results are untrusted: they are validated, bounded,
- * and never persisted in room state — only this run's local history uses them.
+ * Model arguments and tool results are untrusted: they are validated and
+ * bounded, and the run keeps them in memory only. Room state keeps a trace of
+ * the exchange — the call, with arguments that parse, and the result preview
+ * the room already shows — so a later send can replay it (room/history.ts).
  *
  * A call that changes the world — a command, a file change — stops at the
  * approval gate until the user answers in the room. The gate sits here, in the
@@ -66,6 +68,19 @@ export function nextRoundMessages(
     { role: 'assistant', content: assistantText, toolCalls: round.calls },
     ...round.results,
   ]
+}
+
+/**
+ * True when a provider error is the server turning the tool table away: a
+ * model without tool support refuses before reading a token. Read from the
+ * error the wire reports, `HTTP <status>: …`. Credentials, a missing model, a
+ * rate limit or a server fault are not about tools, and asking again without
+ * them would only repeat them.
+ */
+export function refusedTools(message: string): boolean {
+  const status = /^HTTP (\d{3})\b/.exec(message)?.[1]
+  if (!status) return false
+  return status >= '400' && status < '500' && !['401', '403', '404', '429'].includes(status)
 }
 
 export type ToolSessionUi = {
