@@ -466,11 +466,13 @@ CGEvents; evidence from the accessibility tree and window captures.
   pane. `⌘F` is ignored while Settings is open; `Esc` there closes Settings
   alone.
 
-**Found while driving, not fixed here:** `Esc` pressed in the command palette
-also stops a running stream — the palette closes itself before the window's
-key handler runs, which then sees no overlay (a reply saved at 415 of its 418
-characters). One `stopPropagation` in `CommandPalette`'s key handler is the
-fix.
+**Found while driving, fixed in 0.9.1:** `Esc` pressed in the command palette
+also stopped a running stream (a reply saved at 415 of its 418 characters).
+Two causes, not one: the window's key handler ran after the palette had
+closed itself, and an `Esc` that reaches a text field unclaimed is handed
+back by WebKit as keydown after keydown — three presses logged 143. The
+handler now runs in the capture phase, leaves the key to the open layer and
+claims it.
 
 ## A real Mac app (2026-12-04)
 
@@ -502,9 +504,15 @@ touched):
   written beside the app and consumed by the relaunch, the newcomer up with
   `--wait-pid`, no `.old` or `.new` left behind.
 
-**Found while driving, not fixed here:** the room never says `BELEN X
-installed.` on an install whose room was already saved. `Room.tsx` appends
-the notice, then restores the saved room over it. Confirmed with a planted
-note and an empty saved room: the note is consumed and nothing appears — the
-"done" line in AGENTS.md step 7 cannot be observed today, on either
-platform. The fix is to append after the restore.
+**Found while driving, fixed in 0.9.1:** the room never said `BELEN X
+installed.` on an install whose room was already saved — `Room.tsx` appended
+the notice, then restored the saved room over it (confirmed with a planted
+note). The notice is now appended after the restore and saved with the room.
+
+## 0.9.1 — two fixes found by driving (2026-12-04)
+
+| Fix | Where | Evidence |
+|---|---|---|
+| `Esc` that dismisses a layer no longer stops the answer | `Room.tsx` | Driven in a rehearsal build, keys delivered to that process alone, a demo reply streaming: `⌘K` → `Esc` at 0.85 s, `⌘F` → `Esc`, Settings → `Esc` — all three replies saved complete (418 of 418 characters); a bare `Esc` still stops the stream (116) |
+| The claim itself | `Room.tsx` | Counted with a temporary log: with `preventDefault()`, three presses logged 3; without it, three presses logged 143 |
+| `BELEN X installed.` after an update | `Room.tsx` | A saved two-block room with a planted 9.9.9 note opened with the notice as its last line, and the room saved with three blocks |

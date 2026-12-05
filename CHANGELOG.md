@@ -5,6 +5,23 @@ All notable changes to BELEN are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.9.1] — 2026-12-04
+
+### Fixed
+
+- **`Esc` no longer cuts off a running answer when it closes a layer.**
+  Dismissing the command palette with `Esc` stopped the stream behind it.
+  The room's key handler ran after the palette had already closed, found
+  nothing open, and did what a bare `Esc` does. It now runs first and
+  leaves the key to the open layer — and claims it, because an `Esc` that
+  reaches a text field unclaimed is handed back by WebKit as keydown after
+  keydown (three presses once logged 143). With nothing open, `Esc` still
+  stops the stream.
+- **`BELEN X.Y.Z installed.` is back.** The confirmation never appeared on
+  an install whose room was saved: it was written into the room, and the
+  saved room was then restored over it. It is now added after the restore,
+  as the last line of the room you come back to, and saved with it.
+
 ## [0.9.0] — 2026-12-04
 
 ### Added

@@ -123,6 +123,13 @@ Docs-only pushes build too; that is fine — no release follows.
 - **Every release publishes both platforms.** Both update feeds are fetched
   from whichever release is Latest, so a release that ships only one
   platform leaves the other platform's installs with a 404 update feed.
+- **A key the room acts on must be claimed.** The global key handler in
+  `Room.tsx` runs in the capture phase and calls `preventDefault()` on every
+  `Esc`. In WKWebView an `Esc` that reaches a text field unclaimed is handed
+  back as keydown after keydown (three presses once logged 143), and a
+  handler that runs after an overlay closed itself finds nothing open. A new
+  layer takes `Esc` in its own handler and the capture handler returns early
+  while it is open — never the other way round.
 
 ## Handy facts
 

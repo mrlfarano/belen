@@ -216,7 +216,11 @@ export default function Room() {
     })
   }
 
+  // In the capture phase, so that it runs before an open layer's own key
+  // handler. In the bubbling phase the palette closed itself first, and this
+  // handler, finding nothing open, stopped the stream as well.
   const onGlobalKey = (e: KeyboardEvent) => {
+    if (e.isComposing) return
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
       e.preventDefault()
       if (findOpen()) dismissFind()
@@ -229,15 +233,22 @@ export default function Room() {
       setFindOpen(true)
       return
     }
-    if (e.key === 'Escape' && !settingsOpen() && !paletteOpen()) {
-      // The find pane is dismissed first, and the hand goes back to the composer.
-      if (findOpen()) {
-        dismissFind()
-        composerInput?.focus()
-      } else {
-        stopStream()
-      }
+    if (e.key !== 'Escape') return
+    // Claimed here, whatever happens next: an `Escape` that reaches a text
+    // field un-prevented is handed back by WebKit as keydown after keydown —
+    // three unclaimed presses logged 143 — and every later one finds the
+    // layer that took the first already gone.
+    e.preventDefault()
+    // The palette and Settings take `Escape` themselves and dismiss their own
+    // layer. The find pane is dismissed here, and the hand goes back to the
+    // composer. With nothing open, the stream stops.
+    if (settingsOpen() || paletteOpen()) return
+    if (findOpen()) {
+      dismissFind()
+      composerInput?.focus()
+      return
     }
+    stopStream()
   }
 
   // One live atmosphere suggestion per reply: the fence's leading block,
@@ -845,7 +856,7 @@ export default function Room() {
     if (artifactTimer) clearInterval(artifactTimer)
     if (saveTimer) clearTimeout(saveTimer)
     observer?.disconnect()
-    window.removeEventListener('keydown', onGlobalKey)
+    window.removeEventListener('keydown', onGlobalKey, true)
     if (!perfMode) {
       const json = JSON.stringify(store.snapshot())
       void invoke('room_save', { roomId: room.id, json }).catch(() => {})
@@ -881,12 +892,6 @@ export default function Room() {
 
     if (!perfMode) {
       try {
-        const applied = await lastAppliedUpdate()
-        if (applied) append('system', `BELEN ${applied} installed.`)
-      } catch {
-        /* no pending update marker */
-      }
-      try {
         const savedRoom = await invoke<string | null>('room_load', { roomId: 'room-1' })
         if (savedRoom) {
           const parsed = JSON.parse(savedRoom)
@@ -906,6 +911,18 @@ export default function Room() {
       } catch {
         /* no database yet */
       }
+
+      // After the restore, not before it: the restore replaces the room, and
+      // the confirmation of an update belongs to the room it comes back to.
+      try {
+        const applied = await lastAppliedUpdate()
+        if (applied) {
+          append('system', `BELEN ${applied} installed.`)
+          scheduleSave()
+        }
+      } catch {
+        /* no pending update marker */
+      }
     }
 
     // Late layout (webfont swap, component hydration) must not strand the
@@ -917,7 +934,7 @@ export default function Room() {
       observer.observe(contentEl)
     }
 
-    window.addEventListener('keydown', onGlobalKey)
+    window.addEventListener('keydown', onGlobalKey, true)
 
     ;(window as unknown as { __belen: unknown }).__belen = {
       push: batcher.push,
